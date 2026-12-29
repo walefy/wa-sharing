@@ -1,0 +1,72 @@
+name: build
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Gerar e verificar o AppImage
+        run: docker build --file packaging/linux/Dockerfile --output release .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: release/*.AppImage
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            src-tauri/target
+          key: windows-${{ hashFiles('.tool-versions', 'src-tauri/Cargo.lock') }}
+      - name: Instalar o GStreamer
+        run: packaging/windows/install-gstreamer.ps1
+      - name: Instalar o Rust
+        shell: bash
+        run: rustup default "$(awk '/^rust/ {print $2}' .tool-versions)"
+      - run: npm ci
+      - run: npx tauri build --no-bundle
+      - name: Montar o pacote
+        run: packaging/windows/package.ps1 -Program src-tauri/target/release/wa-sharing.exe -Output release/WA-Sharing-windows-x86_64.zip
+      - name: Verificar o pacote
+        run: packaging/windows/check.ps1 -Package release/WA-Sharing-windows-x86_64.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: release/*.zip
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: release
+          merge-multiple: true
+      - name: Publicar a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" release/* --verify-tag --generate-notes --title "WA Sharing $GITHUB_REF_NAME"

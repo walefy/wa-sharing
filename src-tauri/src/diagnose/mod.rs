@@ -54,6 +54,16 @@ impl Subject {
     }
 }
 
+pub fn self_check() -> bool {
+    let checks = [system::app_files(), video::encoder(), video::decoder()];
+    for check in &checks {
+        println!("[{:?}] {}: {}", check.level, check.name, check.result);
+    }
+    !checks
+        .iter()
+        .any(|check| matches!(check.level, Level::Fail))
+}
+
 pub async fn run(emit: impl Fn(Check)) {
     let this_pc = async {
         emit(system::operating_system());

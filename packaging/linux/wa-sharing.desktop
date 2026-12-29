@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=WA Sharing
+Comment=Compartilhe uma tela ou janela com amigos
+Exec=wa-sharing
+Icon=wa-sharing
+Categories=Network;AudioVideo;
+Terminal=false

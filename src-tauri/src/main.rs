@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(windows)]
+mod bundled;
 mod capture;
 mod diagnose;
 mod player_window;
@@ -34,9 +36,15 @@ fn quit_with_main_window(window: &Window, event: &WindowEvent) {
 }
 
 fn main() {
+    #[cfg(windows)]
+    bundled::use_bundled_plugins();
     if let Err(error) = gst::init() {
         eprintln!("GStreamer: {error}");
         std::process::exit(1);
+    }
+    if std::env::args().any(|argument| argument == "--self-check") {
+        let exit_code = if diagnose::self_check() { 0 } else { 1 };
+        std::process::exit(exit_code);
     }
     tauri::Builder::default()
         .manage(App::default())

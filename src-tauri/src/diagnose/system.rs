@@ -8,6 +8,25 @@ const REQUIRED_ELEMENTS: &[&str] = &[
     "rtph264pay",
     "h264parse",
     "videorate",
+    "x264enc",
+    "avdec_h264",
+];
+
+#[cfg(target_os = "linux")]
+const PLATFORM_ELEMENTS: &[&str] = &[
+    "pipewiresrc",
+    "videoconvertscale",
+    "gtkwaylandsink",
+    "gtkglsink",
+    "glsinkbin",
+];
+#[cfg(windows)]
+const PLATFORM_ELEMENTS: &[&str] = &[
+    "d3d11screencapturesrc",
+    "d3d11convert",
+    "d3d11download",
+    "d3d11videosink",
+    "videoconvertscale",
 ];
 
 pub fn operating_system() -> Check {
@@ -37,12 +56,16 @@ pub fn app_files() -> Check {
         area: "Sistema",
         name: "Arquivos do app",
     };
-    let is_complete = REQUIRED_ELEMENTS
+    let missing: Vec<&str> = REQUIRED_ELEMENTS
         .iter()
-        .all(|element| gst::ElementFactory::find(element).is_some());
-    if is_complete {
+        .chain(PLATFORM_ELEMENTS)
+        .copied()
+        .filter(|element| gst::ElementFactory::find(element).is_none())
+        .collect();
+    if missing.is_empty() {
         subject.ok("Completos")
     } else {
+        eprintln!("componentes ausentes: {}", missing.join(", "));
         subject.fail(
             "Incompletos",
             "Faltam componentes de vídeo. Extraia o app de novo, com todos os arquivos.",
