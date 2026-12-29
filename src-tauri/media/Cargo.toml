@@ -1,0 +1,13 @@
+[package]
+name = "wa-media"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["full"] }
+gst = { package = "gstreamer", version = "0.25", features = ["v1_22"] }
+gst-sdp = { package = "gstreamer-sdp", version = "0.25" }
+gst-webrtc = { package = "gstreamer-webrtc", version = "0.25", features = ["v1_22"] }
+gst-video = { package = "gstreamer-video", version = "0.25", features = ["v1_22"] }

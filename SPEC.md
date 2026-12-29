@@ -1,0 +1,136 @@
+# WA Sharing: especificação
+
+## Objetivo
+
+App desktop P2P para compartilhar uma tela ou janela com amigos. O mesmo app transmite e assiste. Windows é a prioridade; Linux vem depois. Não há servidor próprio.
+
+Metas, a medir (não são garantias):
+
+- 1080p a 60 fps, com opções de 720p e 30 fps
+- até 5 espectadores
+- latência abaixo de 300 ms
+- pouco impacto nos jogos de quem transmite
+
+## Fluxo
+
+1. Quem transmite escolhe tela ou janela, qualidade e som. O app gera um código de sala.
+2. O amigo cola o código. Quem transmite aceita ou recusa a entrada.
+3. Relays públicos do Nostr repassam somente os dados de conexão (sinalização), cifrados com uma chave derivada do código da sala.
+4. O vídeo vai direto entre os PCs por WebRTC, criptografado. **Nunca passa pelos relays.**
+
+## Tecnologias
+
+| Parte | Escolha |
+|---|---|
+| Interface | Tauri, TypeScript e CSS, sem framework |
+| Núcleo | Rust + GStreamer |
+| Captura | Windows Graphics Capture; PipeWire no Linux |
+| Vídeo | H.264 na GPU (NVENC, AMF, Quick Sync; VA-API no Linux), CPU como reserva |
+| Áudio | WASAPI ou PipeWire, em Opus |
+| Conexão | Relays Nostr (vários ao mesmo tempo) + STUN público |
+| Player | Nativo, com decodificação na GPU |
+
+O vídeo é codificado uma vez e enviado a todos. A sinalização fica isolada (`relay.rs` e `signaling.rs`). O Cloudflare Tunnel foi abandonado em 29/12/2026: o endereço levou 442 s para funcionar.
+
+## Requisitos
+
+### Captura
+
+- Seletor com abas Janelas e Telas, com miniatura e nome.
+- Ao escolher uma janela, só o conteúdo dela é transmitido, mesmo atrás de outras.
+- Janela minimizada: avisar que a transmissão está pausada.
+- Janela redimensionada: ajustar sem derrubar. Janela fechada: encerrar.
+- Jogo em tela cheia exclusiva pode falhar; orientar a usar janela sem bordas ou a tela toda.
+- No Wayland, quem mostra o seletor é o sistema.
+
+### Áudio
+
+- Som de todo o PC ou só do programa escolhido, para não devolver a voz da call.
+- Som por programa exige Windows 10 versão 2004 ou mais recente.
+
+### Diagnóstico
+
+Roda ao abrir, sem travar a interface, e pelo botão "Rodar diagnóstico".
+
+| Área | Verifica |
+|---|---|
+| Sistema | Versão do sistema, WebView2, arquivos do app |
+| Captura | Chegada de frames; no Linux, só o suporte ao abrir |
+| Vídeo | Encoder e decoder da GPU, e se aguentam 1080p60 |
+| Áudio | Dispositivo de saída e captura por programa |
+| Rede | UDP, IPv6, tipo de NAT, CGNAT, acesso aos relays |
+| Upload | Espectadores por qualidade; só quando o usuário pedir |
+
+- CGNAT: comparar o IP informado pelo roteador com o IP público. Sem resposta do roteador, mostrar "provável" ou "não foi possível confirmar". CGNAT não significa falha certa.
+- "Testar conexão com amigo": tenta a conexão real por código. É o teste definitivo.
+- Resultado por item: OK, Atenção ou Problema, com explicação e solução.
+- "Copiar relatório" oculta os IPs.
+- O teste de desempenho roda na primeira vez e quando a GPU ou o driver mudar.
+
+### Distribuição
+
+- Windows: `.zip` portable, sem instalação nem admin, com o GStreamer incluído.
+- Linux: AppImage.
+- Configurações na pasta do app. No AppImage, que é somente leitura, ao lado do arquivo.
+- Instalador é opcional e fica para o final.
+
+### Visual
+
+- Estilo gamer pro, na linha do Opera GX, sem cara de template de IA.
+- Fundo ameixa escuro, cantos cortados, Chakra Petch nos títulos e Barlow no texto.
+- O usuário escolhe a cor de destaque: Cereja, Laranja, Ciano ou Roxo.
+- Textos em português simples.
+
+## Etapas
+
+| # | Entrega | Pronto quando |
+|---|---|---|
+| 1 | Protótipo Windows: seletor, código de sala, 1 espectador, diagnóstico | 1080p60 estável entre duas redes, com CPU e GPU medidas |
+| 2 | Áudio do sistema ou do programa | Som sincronizado e sem eco da call |
+| 3 | Até 5 espectadores, com ajuste de qualidade | Um espectador lento não prejudica os outros |
+| 4 | Portable Windows | Abre em um PC limpo |
+| 5 | AppImage Linux | Transmite e assiste, inclusive com o Windows |
+
+## Riscos
+
+- **NAT/CGNAT:** alguns pares não conectam direto. Saídas: relay (TURN) ou Tailscale.
+- **Upload:** 8 a 12 Mbps por espectador em 1080p60.
+- **Relays públicos:** mantidos por terceiros, sem garantia. O app usa 6 ao mesmo tempo e basta 1 em comum. Eles veem os IPs de quem conecta e os horários, mas não o conteúdo nem o código.
+- **Código da sala:** quem tem o código participa do mesmo canal cifrado. Ele só deve ser enviado a quem vai assistir.
+- **Privacidade:** participantes podem descobrir o IP uns dos outros.
+- **Windows:** captura e encoder precisam ser testados em um PC com Windows.
+- **SmartScreen e firewall:** podem mostrar avisos, porque o app não é assinado.
+
+## Fora da primeira versão
+
+Chat, voz, webcam, gravação, controle remoto, contas, salas públicas, celular e instalador.
+
+## Situação atual
+
+Etapa 1 em andamento.
+
+Testado no Linux (Pop!_OS, Wayland, GPU AMD):
+
+- 1080p60 a 10 Mbps para 2 espectadores no mesmo PC, com um só encoder
+- sala por código, local e pela internet: recusa, aceite e vídeo. Sala pronta em cerca de 1 s; do pedido à conexão, 5 a 6 s
+- captura real de uma janela pelo seletor do sistema: 1080p60, 8,8% de um núcleo da CPU, sem espectadores
+- captura que falha é reaberta sozinha, sem derrubar quem assiste
+- abrir, fechar e reabrir o vídeo no app; o player avisa quando a transmissão acaba
+- player nativo com decodificação na GPU
+- diagnóstico, menos os itens abaixo
+
+Escrito, mas ainda não testado:
+
+- conexão entre duas redes diferentes
+- captura de uma janela real mudando de tamanho, depois da correção (a falha foi reproduzida e corrigida em teste automático)
+- tudo no Windows: o código só passou na checagem de tipos
+
+Falta na etapa 1:
+
+- miniaturas no seletor do Windows
+- aviso de janela minimizada
+- gerar a versão para Windows
+- reduzir os 5 a 6 s entre o pedido e a conexão
+- medir GPU e latência, e a CPU com espectadores
+- captura no Linux sem passar pela memória comum (por DMABuf, o COSMIC falha com "error alloc buffers")
+- diagnóstico: teste de upload, "Testar conexão com amigo" e guardar o resultado do teste de vídeo
