@@ -1,4 +1,4 @@
-use crate::{Events, MediaEvent, PeerState};
+use crate::{Events, MediaEvent, PeerState, stun};
 use anyhow::{Context, Result, anyhow, bail};
 use gst::prelude::*;
 use gst_webrtc::{WebRTCICEGatheringState, WebRTCSDPType, WebRTCSessionDescription};
@@ -8,7 +8,6 @@ use tokio::{
     time::timeout,
 };
 
-const STUN: &str = "stun://stun.cloudflare.com:3478";
 const LATENCY_MS: u32 = 60;
 const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
 const GATHERING_TIMEOUT: Duration = Duration::from_secs(6);
@@ -16,7 +15,6 @@ const GATHERING_TIMEOUT: Duration = Duration::from_secs(6);
 pub fn new_element(id: u64, events: Events) -> Result<gst::Element> {
     let webrtc = gst::ElementFactory::make("webrtcbin")
         .property_from_str("bundle-policy", "max-bundle")
-        .property("stun-server", STUN)
         .property("latency", LATENCY_MS)
         .build()?;
     webrtc.connect_notify(Some("connection-state"), move |webrtc, _| {
@@ -31,11 +29,14 @@ pub fn connection_state(webrtc: &gst::Element) -> PeerState {
 }
 
 pub async fn create_offer(webrtc: &gst::Element) -> Result<String> {
+    choose_stun_server(webrtc).await;
     let offer = create_description(webrtc, "create-offer", "offer").await?;
     publish_local(webrtc, offer).await
 }
 
-pub async fn create_answer(webrtc: &gst::Element) -> Result<String> {
+pub async fn create_answer(webrtc: &gst::Element, offer: &str) -> Result<String> {
+    choose_stun_server(webrtc).await;
+    set_remote(webrtc, WebRTCSDPType::Offer, offer).await?;
     let answer = create_description(webrtc, "create-answer", "answer").await?;
     publish_local(webrtc, answer).await
 }
@@ -49,6 +50,12 @@ pub async fn set_remote(webrtc: &gst::Element, kind: WebRTCSDPType, sdp: &str) -
     })
     .await?;
     Ok(())
+}
+
+async fn choose_stun_server(webrtc: &gst::Element) {
+    if let Some(server) = stun::first_to_answer().await {
+        webrtc.set_property("stun-server", format!("stun://{server}"));
+    }
 }
 
 async fn create_description(

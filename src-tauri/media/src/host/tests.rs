@@ -1,5 +1,9 @@
 use super::Host;
-use crate::{MediaEvent, Player, Quality, best_decoder, best_encoder, codecs::to_rgb};
+use crate::{
+    MediaEvent, Player, Quality, best_decoder, best_encoder,
+    codecs::to_rgb,
+    stun::{SERVERS, public_address},
+};
 use gst::prelude::*;
 use std::{
     sync::{
@@ -9,6 +13,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
+    net::UdpSocket,
     sync::mpsc::{UnboundedReceiver, unbounded_channel},
     time::{sleep, timeout},
 };
@@ -233,4 +238,14 @@ fn ask_for_memory_like_pipewire(host: &Host) {
     let input = convert.static_pad("sink").unwrap();
     let caps = input.current_caps();
     assert!(input.query(&mut gst::query::Allocation::new(caps.as_ref(), true)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "usa a internet"]
+async fn offer_has_the_public_address() {
+    let (host, _events) = start_host(BALL);
+    let offer = host.offer(1).await.unwrap();
+    let socket = UdpSocket::bind("0.0.0.0:0").await.unwrap();
+    let public = public_address(&socket, SERVERS[0]).await.unwrap();
+    assert!(offer.contains(&format!(" {} ", public.ip())));
 }

@@ -3,6 +3,7 @@ mod codecs;
 mod host;
 mod player;
 mod quality;
+pub mod stun;
 mod webrtc;
 
 pub use codecs::{Benchmark, best_decoder, best_encoder};

@@ -9,7 +9,8 @@ App desktop P2P de compartilhamento de tela. Leia `SPEC.md` antes de mudar compo
 - `npm run build`: checa os tipos e gera `dist/`
 - `npx tauri dev`: app completo. `WA_TEST=1` inclui uma "Imagem de teste" em Telas, que dispensa o seletor do sistema
 - `cargo test internet_room -- --ignored`: sala completa pelos relays reais. `cargo test public_relays -- --ignored --nocapture`: mede cada relay
-- `cargo test --workspace` em `src-tauri/`: inclui transmissões reais de teste e usa a GPU
+- `cargo test -p wa-media -- --ignored`: confere pela internet os servidores STUN e o endereço público enviado ao amigo
+- `cargo test --workspace -- --test-threads=1` em `src-tauri/`: inclui transmissões reais de teste e usa a GPU. Em paralelo, os testes disputam a placa e alguns falham
 - Pacotes de sistema (Ubuntu/Pop!_OS): `libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev gstreamer1.0-nice`
 
 ## Pacotes
@@ -40,7 +41,7 @@ App (`src-tauri/src/`):
 Vídeo (`src-tauri/media/src/`), sem depender do Tauri:
 
 - `host.rs` e `host/`: captura, encoder e espectadores; `player.rs`: quem assiste
-- `codecs.rs`: escolha de encoder e decoder; `webrtc.rs`: negociação
+- `codecs.rs`: escolha de encoder e decoder; `webrtc.rs`: negociação; `stun.rs`: endereço público
 
 ## Estilo
 
@@ -60,6 +61,7 @@ Vídeo (`src-tauri/media/src/`), sem depender do Tauri:
 - Cores: o VA-API codifica com `colorimetry=2:3:7:1` e o Wayland recebe RGB (`to_rgb`). Mudar um lado sem o outro lava ou escurece a imagem; o teste `colors_survive_the_trip` cobre a ida e volta.
 - A versão da crate `gtk` precisa ser a mesma que o Tauri usa, senão o Cargo recua o Tauri para uma versão quebrada.
 - O vídeo nunca passa pelos relays, que servem só para sinalização.
+- STUN: o `webrtcbin` pergunta no formato antigo (RFC 3489), que `stun.cloudflare.com` ignora. Servidor novo em `stun.rs` só entra se passar em `every_server_answers`, e precisa ser definido antes da negociação. Sem ele, amigos em redes diferentes não conectam.
 - Codificar uma vez e enviar a todos; nunca um encoder por espectador.
 - Escapar com `esc()` todo texto externo (títulos de janelas, nomes, códigos) antes de pôr no HTML.
 - Dados de demonstração devem aparecer identificados na interface.

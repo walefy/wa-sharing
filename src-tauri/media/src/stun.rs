@@ -5,17 +5,40 @@ use std::{
 };
 use tokio::{
     net::{UdpSocket, lookup_host},
+    task::JoinSet,
     time::timeout,
 };
+
+pub const SERVERS: [&str; 3] = [
+    "stun.l.google.com:19302",
+    "global.stun.twilio.com:3478",
+    "stun.nextcloud.com:3478",
+];
 
 const HEADER_LENGTH: usize = 20;
 const BINDING_REQUEST: [u8; 4] = [0, 1, 0, 0];
 const BINDING_SUCCESS: [u8; 2] = [1, 1];
-const MAGIC_COOKIE: [u8; 4] = [0x21, 0x12, 0xA4, 0x42];
-const XOR_MAPPED_ADDRESS: u16 = 0x20;
+const MAPPED_ADDRESS: u16 = 0x01;
 const IPV4_FAMILY: u8 = 1;
 const ATTEMPTS: u32 = 3;
 const REPLY_TIMEOUT: Duration = Duration::from_millis(700);
+
+pub async fn first_to_answer() -> Option<&'static str> {
+    let mut attempts = JoinSet::new();
+    for server in SERVERS {
+        attempts.spawn(async move {
+            let socket = UdpSocket::bind("0.0.0.0:0").await?;
+            public_address(&socket, server).await?;
+            anyhow::Ok(server)
+        });
+    }
+    while let Some(attempt) = attempts.join_next().await {
+        if let Ok(Ok(server)) = attempt {
+            return Some(server);
+        }
+    }
+    None
+}
 
 pub async fn public_address(socket: &UdpSocket, server: &str) -> Result<SocketAddr> {
     let wants_ipv6 = socket.local_addr()?.is_ipv6();
@@ -23,8 +46,8 @@ pub async fn public_address(socket: &UdpSocket, server: &str) -> Result<SocketAd
         .await?
         .find(|address| address.is_ipv6() == wants_ipv6)
         .context("sem endereço")?;
-    let transaction: [u8; 12] = rand::random();
-    let request = [&BINDING_REQUEST[..], &MAGIC_COOKIE, &transaction].concat();
+    let transaction = classic_transaction();
+    let request = [&BINDING_REQUEST[..], &transaction].concat();
 
     for _ in 0..ATTEMPTS {
         socket.send_to(&request, server).await?;
@@ -39,26 +62,32 @@ pub async fn public_address(socket: &UdpSocket, server: &str) -> Result<SocketAd
     bail!("sem resposta")
 }
 
+fn classic_transaction() -> [u8; 16] {
+    let mut transaction: [u8; 16] = rand::random();
+    transaction[0] = 0;
+    transaction
+}
+
 fn parse_reply(message: &[u8], transaction: &[u8]) -> Option<SocketAddr> {
     let (header, mut attributes) = message.split_at_checked(HEADER_LENGTH)?;
-    if header[..2] != BINDING_SUCCESS || header[8..] != *transaction {
+    if header[..2] != BINDING_SUCCESS || header[4..] != *transaction {
         return None;
     }
     while attributes.len() >= 4 {
         let kind = u16::from_be_bytes([attributes[0], attributes[1]]);
         let length = u16::from_be_bytes([attributes[2], attributes[3]]) as usize;
         let value = attributes.get(4..4 + length)?;
-        if kind == XOR_MAPPED_ADDRESS && length >= 8 {
-            return unmask_address(value, &header[4..]);
+        if kind == MAPPED_ADDRESS && length >= 8 {
+            return read_address(value);
         }
         attributes = attributes.get(4 + length.next_multiple_of(4)..)?;
     }
     None
 }
 
-fn unmask_address(value: &[u8], mask: &[u8]) -> Option<SocketAddr> {
-    let port = u16::from_be_bytes([value[2] ^ mask[0], value[3] ^ mask[1]]);
-    let address: Vec<u8> = value[4..].iter().zip(mask).map(|(a, b)| a ^ b).collect();
+fn read_address(value: &[u8]) -> Option<SocketAddr> {
+    let port = u16::from_be_bytes([value[2], value[3]]);
+    let address = &value[4..];
     let ip: IpAddr = if value[1] == IPV4_FAMILY {
         <[u8; 4]>::try_from(address.get(..4)?).ok()?.into()
     } else {
@@ -72,12 +101,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_the_masked_address() {
-        let transaction = [7; 12];
-        let attribute = [0, 0x20, 0, 8, 0, 1, 0x32, 0x46, 0xEA, 0x12, 0xD5, 0x43];
-        let message = [&[1, 1, 0, 12][..], &MAGIC_COOKIE, &transaction, &attribute].concat();
+    fn reads_the_public_address() {
+        let transaction = [7; 16];
+        let attribute = [0, 0x01, 0, 8, 0, 1, 0x13, 0x54, 203, 0, 113, 1];
+        let message = [&[1, 1, 0, 12][..], &transaction, &attribute].concat();
         let address = parse_reply(&message, &transaction).unwrap();
         assert_eq!(address.to_string(), "203.0.113.1:4948");
-        assert!(parse_reply(&message, &[8; 12]).is_none());
+        assert!(parse_reply(&message, &[8; 16]).is_none());
+    }
+
+    #[tokio::test]
+    #[ignore = "usa a internet"]
+    async fn every_server_answers() {
+        for server in SERVERS {
+            let socket = UdpSocket::bind("0.0.0.0:0").await.unwrap();
+            let answer = public_address(&socket, server).await;
+            assert!(answer.is_ok(), "{server} não respondeu");
+        }
     }
 }

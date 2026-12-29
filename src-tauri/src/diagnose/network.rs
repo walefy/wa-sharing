@@ -1,7 +1,6 @@
 use super::{
     Check, Subject,
     cgnat::{self, Cgnat},
-    stun::public_address,
 };
 use crate::relay::RELAYS;
 use anyhow::Result;
@@ -12,9 +11,8 @@ use std::{
 };
 use tokio::{net::UdpSocket, task::spawn_blocking, time::timeout};
 use tokio_tungstenite::connect_async;
+use wa_media::stun::{SERVERS, public_address};
 
-const FIRST_STUN: &str = "stun.cloudflare.com:3478";
-const SECOND_STUN: &str = "stun.l.google.com:19302";
 const OUTSIDE_ADDRESS: &str = "1.1.1.1:53";
 const RELAY_TIMEOUT: Duration = Duration::from_secs(8);
 const ROUTER_TIMEOUT: Duration = Duration::from_secs(3);
@@ -123,15 +121,15 @@ async fn public_ipv4_addresses() -> (Option<SocketAddr>, Option<SocketAddr>) {
     let Ok(socket) = UdpSocket::bind("0.0.0.0:0").await else {
         return (None, None);
     };
-    let first = public_address(&socket, FIRST_STUN).await.ok();
-    let second = public_address(&socket, SECOND_STUN).await.ok();
+    let first = public_address(&socket, SERVERS[0]).await.ok();
+    let second = public_address(&socket, SERVERS[1]).await.ok();
     (first, second)
 }
 
 async fn has_ipv6() -> bool {
     let address: Result<SocketAddr> = async {
         let socket = UdpSocket::bind("[::]:0").await?;
-        public_address(&socket, FIRST_STUN).await
+        public_address(&socket, SERVERS[0]).await
     }
     .await;
     address.is_ok()

@@ -1,7 +1,6 @@
 use crate::{Events, MediaEvent, best_decoder, bus, codecs::to_rgb, webrtc};
 use anyhow::{Context, Result};
 use gst::prelude::*;
-use gst_webrtc::WebRTCSDPType;
 use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
@@ -39,8 +38,7 @@ impl Player {
     }
 
     pub async fn answer(&self, offer: &str) -> Result<String> {
-        webrtc::set_remote(&self.webrtc, WebRTCSDPType::Offer, offer).await?;
-        webrtc::create_answer(&self.webrtc).await
+        webrtc::create_answer(&self.webrtc, offer).await
     }
 }
 
