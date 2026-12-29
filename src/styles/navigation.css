@@ -1,0 +1,88 @@
+.rail {
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  padding: 20px 0;
+}
+.brand {
+  height: 42px;
+  margin: 0 auto 24px;
+  display: flex;
+  gap: 4px;
+}
+.brand i {
+  width: 19px;
+  background: var(--accent);
+  clip-path: polygon(0 0, 100% 0, 62% 100%, 0 100%);
+}
+.brand i + i {
+  background: var(--text);
+  clip-path: polygon(38% 0, 100% 0, 100% 100%, 0 100%);
+  margin-left: -7px;
+}
+.nav-item {
+  position: relative;
+  padding: 14px 4px;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.nav-item svg {
+  width: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.nav-item:hover {
+  color: var(--text);
+}
+.nav-item[aria-current] {
+  color: var(--text);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 34%, transparent), transparent);
+}
+.nav-item[aria-current] svg {
+  color: var(--accent);
+}
+.nav-item[aria-current]::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 5px;
+  background: var(--accent);
+  clip-path: polygon(0 0, 100% 8px, 100% calc(100% - 8px), 0 100%);
+}
+.count {
+  position: absolute;
+  top: 8px;
+  right: 24px;
+  min-width: 20px;
+  font-size: 13px;
+  line-height: 20px;
+  background: var(--warn);
+  color: #241a05;
+  clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
+}
+.accents {
+  margin: auto auto 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.accents button {
+  width: 32px;
+  height: 32px;
+  padding: 8px;
+}
+.accents button::before {
+  content: "";
+  display: block;
+  height: 100%;
+  background: var(--swatch);
+  transform: skewX(-14deg);
+}
+.accents [aria-pressed="true"]::before {
+  box-shadow:
+    0 0 0 2px var(--panel),
+    0 0 0 4px var(--text);
+}

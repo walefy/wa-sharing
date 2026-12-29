@@ -1,0 +1,22 @@
+@media (max-width: 860px) {
+  #app {
+    grid-template-columns: 84px 1fr;
+  }
+  main.share {
+    grid-template-columns: 1fr;
+  }
+  .setup {
+    border-left: 0;
+  }
+  .demo {
+    left: 100px;
+  }
+  .areas {
+    grid-template-columns: 1fr;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

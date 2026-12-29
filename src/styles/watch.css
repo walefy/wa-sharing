@@ -1,0 +1,37 @@
+.join {
+  max-width: 680px;
+  padding: 18vh 32px 32px 64px;
+}
+.join h1 {
+  font-size: 42px;
+}
+.join p {
+  margin: 12px 0 32px;
+  color: var(--muted);
+  font-size: 18px;
+}
+.join form > div {
+  display: flex;
+  margin: 8px 0 22px;
+}
+.join input {
+  flex: 1;
+  min-width: 0;
+  padding: 14px 18px;
+  font: 600 21px "Chakra Petch";
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+.join input::placeholder {
+  color: #8f81a3;
+}
+.join .join-error {
+  margin: 0;
+  padding-left: 14px;
+  border-left: 3px solid var(--fail);
+  color: var(--text);
+  font-size: 16px;
+}
+.join .primary {
+  margin-left: 12px;
+}

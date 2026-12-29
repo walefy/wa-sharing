@@ -1,0 +1,77 @@
+:root {
+  --bg: #17131f;
+  --panel: #221b2e;
+  --raised: #30263f;
+  --line: #493a5e;
+  --text: #f3eef9;
+  --muted: #b5a8c6;
+  --ok: #63dfb2;
+  --warn: #ffc857;
+  --fail: #ff6b5e;
+  --cut: 14px;
+  color-scheme: dark;
+  font:
+    500 16px/1.45 Barlow,
+    sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+* {
+  box-sizing: border-box;
+}
+body,
+h1,
+h2,
+p,
+ul,
+dl,
+dd {
+  margin: 0;
+}
+ul {
+  padding: 0;
+  list-style: none;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -3px;
+}
+h1,
+h2,
+.primary,
+.danger,
+.secondary,
+.code,
+dd {
+  font-family: "Chakra Petch", sans-serif;
+}
+h1 {
+  font-size: 28px;
+  line-height: 1.15;
+}
+h2 {
+  font-size: 18px;
+}
+small {
+  color: var(--muted);
+  font-size: 14px;
+}
+#app {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 108px 1fr;
+}

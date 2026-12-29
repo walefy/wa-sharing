@@ -1,0 +1,18 @@
+.demo {
+  position: fixed;
+  left: 128px;
+  bottom: 14px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.notice {
+  position: fixed;
+  right: 24px;
+  top: 20px;
+  padding: 12px 20px;
+  background: var(--text);
+  color: var(--bg);
+}
+.notice:empty {
+  display: none;
+}

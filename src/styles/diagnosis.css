@@ -1,0 +1,49 @@
+.report {
+  padding: 30px 32px 70px;
+  max-width: 1120px;
+}
+.actions {
+  display: flex;
+  gap: 12px;
+}
+.areas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 34px 44px;
+}
+.report li {
+  display: grid;
+  grid-template-columns: 22px 1fr auto;
+  align-items: center;
+  gap: 0 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.report li i {
+  width: 12px;
+  height: 12px;
+  background: var(--ok);
+}
+.report li.warn i {
+  background: var(--warn);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.report li.fail i {
+  background: var(--fail);
+  transform: rotate(45deg);
+}
+.report li b {
+  font-weight: 600;
+}
+.report li.warn b {
+  color: var(--warn);
+}
+.report li.fail b {
+  color: var(--fail);
+}
+.report li p {
+  grid-column: 2/-1;
+  color: var(--muted);
+  font-size: 15px;
+  margin-top: 4px;
+}

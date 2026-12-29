@@ -1,0 +1,114 @@
+use crate::{Events, MediaEvent, PeerState};
+use anyhow::{Context, Result, anyhow, bail};
+use gst::prelude::*;
+use gst_webrtc::{WebRTCICEGatheringState, WebRTCSDPType, WebRTCSessionDescription};
+use std::time::Duration;
+use tokio::{
+    sync::{mpsc, oneshot},
+    time::timeout,
+};
+
+const STUN: &str = "stun://stun.cloudflare.com:3478";
+const LATENCY_MS: u32 = 60;
+const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
+const GATHERING_TIMEOUT: Duration = Duration::from_secs(6);
+
+pub fn new_element(id: u64, events: Events) -> Result<gst::Element> {
+    let webrtc = gst::ElementFactory::make("webrtcbin")
+        .property_from_str("bundle-policy", "max-bundle")
+        .property("stun-server", STUN)
+        .property("latency", LATENCY_MS)
+        .build()?;
+    webrtc.connect_notify(Some("connection-state"), move |webrtc, _| {
+        let state = connection_state(webrtc);
+        let _ = events.send(MediaEvent::Peer { id, state });
+    });
+    Ok(webrtc)
+}
+
+pub fn connection_state(webrtc: &gst::Element) -> PeerState {
+    webrtc.property("connection-state")
+}
+
+pub async fn create_offer(webrtc: &gst::Element) -> Result<String> {
+    let offer = create_description(webrtc, "create-offer", "offer").await?;
+    publish_local(webrtc, offer).await
+}
+
+pub async fn create_answer(webrtc: &gst::Element) -> Result<String> {
+    let answer = create_description(webrtc, "create-answer", "answer").await?;
+    publish_local(webrtc, answer).await
+}
+
+pub async fn set_remote(webrtc: &gst::Element, kind: WebRTCSDPType, sdp: &str) -> Result<()> {
+    let sdp = gst_sdp::SDPMessage::parse_buffer(sdp.as_bytes())
+        .map_err(|_| anyhow!("Resposta de conexão inválida."))?;
+    let description = WebRTCSessionDescription::new(kind, sdp);
+    wait_reply(|promise| {
+        webrtc.emit_by_name::<()>("set-remote-description", &[&description, promise])
+    })
+    .await?;
+    Ok(())
+}
+
+async fn create_description(
+    webrtc: &gst::Element,
+    signal: &str,
+    field: &str,
+) -> Result<WebRTCSessionDescription> {
+    let no_options = None::<gst::Structure>;
+    let reply =
+        wait_reply(|promise| webrtc.emit_by_name::<()>(signal, &[&no_options, promise])).await?;
+    let description = reply.context("resposta vazia")?.get(field)?;
+    Ok(description)
+}
+
+async fn publish_local(
+    webrtc: &gst::Element,
+    description: WebRTCSessionDescription,
+) -> Result<String> {
+    let (changed_tx, mut changed) = mpsc::unbounded_channel();
+    let handler = webrtc.connect_notify(Some("ice-gathering-state"), move |_, _| {
+        let _ = changed_tx.send(());
+    });
+    wait_reply(|promise| {
+        webrtc.emit_by_name::<()>("set-local-description", &[&description, promise])
+    })
+    .await?;
+
+    let gathered = async { while !has_all_candidates(webrtc) && changed.recv().await.is_some() {} };
+    let _ = timeout(GATHERING_TIMEOUT, gathered).await;
+    webrtc.disconnect(handler);
+
+    let local = webrtc
+        .property::<Option<WebRTCSessionDescription>>("local-description")
+        .context("sem descrição local")?;
+    Ok(local.sdp().as_text()?)
+}
+
+fn has_all_candidates(webrtc: &gst::Element) -> bool {
+    let state: WebRTCICEGatheringState = webrtc.property("ice-gathering-state");
+    state == WebRTCICEGatheringState::Complete
+}
+
+async fn wait_reply(send: impl FnOnce(&gst::Promise)) -> Result<Option<gst::Structure>> {
+    let (reply_tx, reply) = oneshot::channel();
+    let promise = gst::Promise::with_change_func(move |result| {
+        let result = result
+            .map(|structure| structure.map(|s| s.to_owned()))
+            .map_err(|error| anyhow!("WebRTC: {error:?}"));
+        let _ = reply_tx.send(result);
+    });
+    send(&promise);
+
+    let reply = timeout(REPLY_TIMEOUT, reply)
+        .await
+        .context("WebRTC não respondeu")???;
+    let error = reply
+        .as_ref()
+        .and_then(|structure| structure.get::<gst::glib::Error>("error").ok());
+    if let Some(error) = error {
+        bail!("WebRTC: {error}");
+    }
+    Ok(reply)
+}

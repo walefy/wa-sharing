@@ -30,7 +30,7 @@ Metas, a medir (não são garantias):
 | Conexão | Relays Nostr (vários ao mesmo tempo) + STUN público |
 | Player | Nativo, com decodificação na GPU |
 
-O vídeo é codificado uma vez e enviado a todos. A sinalização fica isolada (`relay.rs` e `signaling.rs`). O Cloudflare Tunnel foi abandonado em 29/12/2026: o endereço levou 442 s para funcionar.
+O vídeo é codificado uma vez e enviado a todos. A sinalização fica isolada (`relay/` e `signaling/`). O Cloudflare Tunnel foi abandonado em 29/12/2026: o endereço levou 442 s para funcionar.
 
 ## Requisitos
 

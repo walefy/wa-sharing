@@ -14,15 +14,31 @@ App desktop P2P de compartilhamento de tela. Leia `SPEC.md` antes de mudar compo
 
 ## Código
 
-- `src/backend.ts`: contrato entre interface e núcleo; no navegador usa dados de demonstração
-- `src/main.ts`: telas e eventos
-- `src/style.css`: visual
-- `src-tauri/media/`: encoder, WebRTC e player, sem depender do Tauri
-- `src-tauri/src/relay.rs`: canal cifrado pelos relays e código da sala
-- `src-tauri/src/signaling.rs`: pedido, aceite e troca dos dados de conexão
-- `src-tauri/src/capture.rs`: telas e janelas por sistema
-- `src-tauri/src/diagnose.rs`: verificações; nunca inclui IPs nos resultados
-- `src-tauri/src/player_window.rs`: janela do vídeo
+Interface (`src/`):
+
+- `backend/`: contrato com o núcleo (`types.ts`), versão real (`native.ts`) e de demonstração no navegador (`demo.ts`)
+- `state.ts`: estado; `actions.ts`: o que muda o estado; `events.ts`: cliques e campos; `render.ts`: desenha a tela
+- `views/`: HTML de cada tela; `styles/`: visual de cada tela
+
+App (`src-tauri/src/`):
+
+- `share.rs` e `watch.rs`: comandos de transmitir e de assistir; `state.rs`: estado do app
+- `relay/`: canal cifrado pelos relays e código da sala
+- `signaling/`: lado de quem transmite (`room.rs`) e de quem assiste (`entry.rs`)
+- `diagnose/`: verificações; nunca inclui IPs nos resultados
+- `capture/` e `player_window/`: um arquivo por sistema
+
+Vídeo (`src-tauri/media/src/`), sem depender do Tauri:
+
+- `host.rs` e `host/`: captura, encoder e espectadores; `player.rs`: quem assiste
+- `codecs.rs`: escolha de encoder e decoder; `webrtc.rs`: negociação
+
+## Estilo
+
+- Sem comentários no código: nomes de funções, variáveis e constantes explicam. O motivo de um contorno técnico vai em "Regras" ou "Contornos".
+- Arquivos e funções pequenos, um assunto por arquivo, uma instrução por linha.
+- Formatar com `cargo fmt --all` em `src-tauri/` e `npx prettier@3 --print-width 110 --write "src/**/*.{ts,css}"`.
+- Commits sem linha de coautor.
 
 ## Regras
 
@@ -40,3 +56,17 @@ App desktop P2P de compartilhamento de tela. Leia `SPEC.md` antes de mudar compo
 - Dados de demonstração devem aparecer identificados na interface.
 - Textos da interface em português simples. Visual gamer pro, sem cara de template de IA.
 - Windows é a prioridade. Não declare algo como funcionando no Windows sem teste em um PC com Windows.
+
+## Contornos
+
+Cada item parece dispensável no código, mas removê-lo traz um defeito de volta.
+
+- `pipewiresrc ... ! video/x-raw`: por DMABuf, o COSMIC falha com "error alloc buffers". `keepalive-time` existe porque uma tela parada não gera quadros.
+- `drop_stale_frames`: ao redimensionar, o `pipewiresrc` pode reenviar um quadro do tamanho antigo, e convertê-lo derruba a pipeline. Com recorte, a imagem pode ser maior que o formato anunciado.
+- `turn_end_into_restart`: um EOS da captura encerraria o encoder de vez.
+- `Supervisor`: uma falha pode gerar dois erros, e o segundo vem de uma captura já retirada, por isso é ignorado.
+- `bus::shut_down`: `set_state(Null)` esvazia o bus; a pausa curta deixa a thread ver o aviso de parada.
+- `player_window`: fechar só esconde a janela, que é destruída depois que o vídeo para. O vídeo só aparece quando chega o formato, porque antes disso o tamanho dele é zero.
+- `watch::shut_down` usa outra thread: parar a pipeline na principal trava o GTK.
+- `Host::offer` registra o espectador antes de esperar, para `remove` limpar tudo em caso de erro.
+- `relay::Envelope`: o campo se chama `n` na rede. Mudar isso, o assunto ou a chave impede versões diferentes de se conectarem.
