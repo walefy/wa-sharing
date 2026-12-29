@@ -15,7 +15,6 @@ gstreamer_plugins=(
   app coreelements dtls gtk gtkwayland libav nice nvcodec opengl pipewire rtp rtpmanager sctp srtp
   va videoconvertscale videoparsersbad videorate videotestsrc webrtc x264
 )
-pipewire_modules=(adapter client-device client-node metadata protocol-native rt session-manager)
 libraries_from_the_system=('libva.so*' 'libva-*' 'libwayland-*')
 
 copy_plugins() {
@@ -24,15 +23,6 @@ copy_plugins() {
     cp "$system/gstreamer-1.0/libgst$plugin.so" "$lib/gstreamer-1.0/"
   done
   cp "$system/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner" "$lib/gstreamer-1.0/"
-}
-
-copy_pipewire() {
-  mkdir -p "$lib/pipewire-0.3" "$lib/spa-0.2" "$app/usr/share/pipewire"
-  for module in "${pipewire_modules[@]}"; do
-    cp "$system/pipewire-0.3/libpipewire-module-$module.so" "$lib/pipewire-0.3/"
-  done
-  cp -r "$system/spa-0.2/support" "$lib/spa-0.2/"
-  cp /usr/share/pipewire/client.conf "$app/usr/share/pipewire/"
 }
 
 copy_webkit() {
@@ -64,16 +54,19 @@ add_libraries() {
     --icon-file src-tauri/icons/128x128.png --icon-filename wa-sharing \
     --custom-apprun "$here/AppRun" \
     --deploy-deps-only "$lib/gstreamer-1.0" \
-    --deploy-deps-only "$lib/pipewire-0.3" \
-    --deploy-deps-only "$lib/spa-0.2/support" \
     --deploy-deps-only "$lib/gdk-pixbuf-2.0/loaders" \
     --deploy-deps-only "$webkit" \
     --deploy-deps-only "$webkit/injected-bundle"
 }
 
-add_fallback_vaapi() {
-  mkdir -p "$lib/fallback"
-  cp -L $system/libva{,-drm,-wayland,-x11}.so.2 "$lib/fallback/"
+add_fallback_libraries() {
+  for library in libva libwayland-client libwayland-cursor libwayland-egl libwayland-server; do
+    local file
+    file=$(basename $system/$library.so.[0-9])
+    mkdir -p "$lib/fallback/$file"
+    cp -L "$system/$file" "$lib/fallback/$file/"
+  done
+  cp -L $system/libva-{drm,x11}.so.2 "$lib/fallback/libva.so.2/"
 }
 
 make_webkit_relocatable() {
@@ -81,11 +74,10 @@ make_webkit_relocatable() {
 }
 
 copy_plugins
-copy_pipewire
 copy_webkit
 copy_gtk
 add_libraries
-add_fallback_vaapi
+add_fallback_libraries
 make_webkit_relocatable
 
 mkdir -p "$(dirname "$output")"

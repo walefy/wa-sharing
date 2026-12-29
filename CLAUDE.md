@@ -12,6 +12,15 @@ App desktop P2P de compartilhamento de tela. Leia `SPEC.md` antes de mudar compo
 - `cargo test --workspace` em `src-tauri/`: inclui transmissões reais de teste e usa a GPU
 - Pacotes de sistema (Ubuntu/Pop!_OS): `libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev gstreamer1.0-nice`
 
+## Pacotes
+
+- `.github/workflows/build.yml`: uma tag `v*` gera Linux e Windows e publica a release. Rodar o workflow à mão gera os arquivos sem publicar.
+- Linux no próprio PC: `docker build -f packaging/linux/Dockerfile --output release .`
+- `WA Sharing --self-check`: confere os componentes, codifica e decodifica um vídeo curto. Os dois pacotes passam por ele antes da release.
+- Elemento novo do GStreamer entra também em `packaging/*/package.*` e em `diagnose/system.rs`.
+- Versões do Rust e do Node ficam em `.tool-versions` e se repetem no `Dockerfile` e no workflow.
+- `libva`, `libwayland` e PipeWire do AppImage vêm do sistema: drivers e serviços dependem da versão instalada. `usr/lib/fallback` guarda cópias usadas só quando o sistema não tem a biblioteca.
+
 ## Código
 
 Interface (`src/`):

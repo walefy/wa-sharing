@@ -73,6 +73,8 @@ Roda ao abrir, sem travar a interface, e pelo botão "Rodar diagnóstico".
 - Linux: AppImage.
 - Configurações na pasta do app. No AppImage, que é somente leitura, ao lado do arquivo.
 - Instalador é opcional e fica para o final.
+- Os dois pacotes são gerados no GitHub Actions a cada tag `v*` e publicados como release.
+- O AppImage usa como base o Ubuntu 24.04: precisa de uma distribuição com glibc 2.39 ou mais nova.
 
 ### Visual
 

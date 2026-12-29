@@ -22,13 +22,17 @@ RUN /tools/download-tools.sh /tools
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
-COPY . .
+COPY index.html tsconfig.json ./
+COPY src src
+COPY src-tauri src-tauri
 RUN npx tauri build --no-bundle
+COPY packaging/linux packaging/linux
 RUN packaging/linux/package.sh /tools /out/WA-Sharing-linux-x86_64.AppImage
 
 FROM ubuntu:24.04 AS check
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libegl1 libfontconfig1 libfreetype6 libfribidi0 libgbm1 libgl1 libharfbuzz0b libx11-xcb1 libxcb-dri3-0
+    libasound2t64 libegl1 libfontconfig1 libfreetype6 libfribidi0 libgbm1 libgl1 libharfbuzz0b libpipewire-0.3-0t64 \
+    libx11-xcb1 libxcb-dri3-0
 COPY --from=build /out /out
 RUN cd /tmp && /out/*.AppImage --appimage-extract >/dev/null \
     && ./squashfs-root/AppRun --self-check \

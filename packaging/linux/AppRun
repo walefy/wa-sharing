@@ -8,27 +8,30 @@ export GST_PLUGIN_SYSTEM_PATH_1_0="$usr/lib/gstreamer-1.0"
 export GST_PLUGIN_PATH_1_0=
 export GST_PLUGIN_SCANNER_1_0="$usr/lib/gstreamer-1.0/gst-plugin-scanner"
 export GST_REGISTRY_1_0="$cache/gstreamer-registry.bin"
-export PIPEWIRE_MODULE_DIR="$usr/lib/pipewire-0.3"
-export PIPEWIRE_CONFIG_DIR="$usr/share/pipewire"
-export SPA_PLUGIN_DIR="$usr/lib/spa-0.2"
 export GDK_PIXBUF_MODULE_FILE="$usr/lib/gdk-pixbuf-2.0/loaders.cache"
 export GIO_MODULE_DIR="$usr/lib/gio/modules"
 export GSETTINGS_SCHEMA_DIR="$usr/share/glib-2.0/schemas"
 export GTK_PATH="$usr/lib/gtk-3.0"
 unset GTK_MODULES
 
-for libraries in /usr/lib/x86_64-linux-gnu /usr/lib64 /usr/lib /lib64; do
-  if [ -e "$libraries/libva.so.2" ]; then
-    system_vaapi=$libraries
-    break
+find_in_system() {
+  for folder in /usr/lib/x86_64-linux-gnu /lib/x86_64-linux-gnu /usr/lib64 /usr/lib /lib64; do
+    if [ -e "$folder/$1" ]; then
+      echo "$folder"
+      return
+    fi
+  done
+}
+
+for fallback in "$usr"/lib/fallback/*; do
+  if [ -z "$(find_in_system "$(basename "$fallback")")" ]; then
+    export LD_LIBRARY_PATH="$fallback${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
   fi
 done
-if [ -n "$system_vaapi" ]; then
-  if [ -d "$system_vaapi/dri" ]; then
-    export LIBVA_DRIVERS_PATH="${LIBVA_DRIVERS_PATH:-$system_vaapi/dri}"
-  fi
-else
-  export LD_LIBRARY_PATH="$usr/lib/fallback${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+system_vaapi=$(find_in_system libva.so.2)
+if [ -d "$system_vaapi/dri" ]; then
+  export LIBVA_DRIVERS_PATH="${LIBVA_DRIVERS_PATH:-$system_vaapi/dri}"
 fi
 
 cd "$usr" || exit 1
