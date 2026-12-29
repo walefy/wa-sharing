@@ -125,13 +125,13 @@ Escrito, mas ainda não testado:
 
 - conexão entre duas redes diferentes
 - captura de uma janela real mudando de tamanho, depois da correção (a falha foi reproduzida e corrigida em teste automático)
-- tudo no Windows: o código só passou na checagem de tipos
+- no Windows: captura, codificação na placa de vídeo, transmitir e assistir. No GitHub Actions, sem placa de vídeo, o pacote abriu a janela e codificou pelo processador
+- transmitir e assistir pelo AppImage: ele abre e usa a placa de vídeo neste PC, e passa na autoverificação no Ubuntu 24.04 e no Fedora 45
 
 Falta na etapa 1:
 
 - miniaturas no seletor do Windows
 - aviso de janela minimizada
-- gerar a versão para Windows
 - reduzir os 5 a 6 s entre o pedido e a conexão
 - medir GPU e latência, e a CPU com espectadores
 - captura no Linux sem passar pela memória comum (por DMABuf, o COSMIC falha com "error alloc buffers")
