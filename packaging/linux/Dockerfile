@@ -33,9 +33,10 @@ FROM ubuntu:24.04 AS check
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libasound2t64 libegl1 libfontconfig1 libfreetype6 libfribidi0 libgbm1 libgl1 libharfbuzz0b libpipewire-0.3-0t64 \
     libx11-xcb1 libxcb-dri3-0
+COPY packaging/linux/check.sh /check.sh
 COPY --from=build /out /out
 RUN cd /tmp && /out/*.AppImage --appimage-extract >/dev/null \
-    && ./squashfs-root/AppRun --self-check \
+    && /check.sh squashfs-root \
     && rm -rf squashfs-root
 
 FROM scratch

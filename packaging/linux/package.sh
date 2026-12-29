@@ -55,6 +55,7 @@ add_libraries() {
     --custom-apprun "$here/AppRun" \
     --deploy-deps-only "$lib/gstreamer-1.0" \
     --deploy-deps-only "$lib/gdk-pixbuf-2.0/loaders" \
+    --deploy-deps-only "$lib/fallback/libva.so.2" \
     --deploy-deps-only "$webkit" \
     --deploy-deps-only "$webkit/injected-bundle"
 }
@@ -76,8 +77,8 @@ make_webkit_relocatable() {
 copy_plugins
 copy_webkit
 copy_gtk
-add_libraries
 add_fallback_libraries
+add_libraries
 make_webkit_relocatable
 
 mkdir -p "$(dirname "$output")"
