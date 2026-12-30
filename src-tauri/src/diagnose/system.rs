@@ -42,6 +42,14 @@ const PLATFORM_ELEMENTS: &[&str] = &[
     "videoconvertscale",
 ];
 
+pub fn app_version() -> Check {
+    let subject = Subject {
+        area: "Sistema",
+        name: "Versão do app",
+    };
+    subject.ok(env!("CARGO_PKG_VERSION"))
+}
+
 pub fn operating_system() -> Check {
     let subject = Subject {
         area: "Sistema",

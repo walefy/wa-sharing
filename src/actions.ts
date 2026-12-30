@@ -1,25 +1,26 @@
-import { backend, type JoinRequest } from "./backend";
-import { notify, render, renderIfViewing } from "./render";
+import { backend, type Decision, type Destination, type JoinRequest } from "./backend";
+import { loadFriends } from "./friends";
+import { notify, refreshLive, render, renderIfViewing } from "./render";
 import { soundChoice } from "./sound";
-import { state } from "./state";
+import { isChoosingSource, isOnAir, selectedSource, state } from "./state";
 import { loadThumbnails } from "./thumbnails";
 
 const REQUEST_LIFETIME_MS = 75_000;
+const FRIEND_SAVING_MS = 500;
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export async function loadSources() {
   state.sources = await backend.sources();
   const isStillAvailable = state.sources.some((source) => source.id === state.selectedId);
-  if (!state.isLive && !isStillAvailable) state.selectedId = "";
+  if (!isOnAir() && !isStillAvailable) state.selectedId = "";
   if (state.isStarting) return;
   renderIfViewing("share");
-  if (!state.isLive) loadThumbnails();
+  if (isChoosingSource()) loadThumbnails();
 }
 
 export async function loadSoundPrograms() {
-  const isChoosing = state.view === "share" && !state.isLive && !state.isStarting;
-  if (!isChoosing) return;
+  if (state.view !== "share" || state.isStarting) return;
   const programs = await backend.soundPrograms();
   if (!programs) return;
   const { sound } = state;
@@ -36,13 +37,60 @@ export async function startShare() {
   state.isStarting = true;
   render();
   try {
-    await backend.startShare(state.selectedId, state.quality, soundChoice());
+    await backend.startShare(state.selectedId, state.quality, soundChoice(), state.name);
     state.isLive = true;
+    rememberOnAir();
     state.stats = await backend.stats();
     state.isStarting = false;
     render();
   } catch (error) {
     state.isStarting = false;
+    notify(messageOf(error));
+  }
+}
+
+function rememberOnAir() {
+  const source = selectedSource();
+  if (source) state.onAir = { source, sound: { ...state.sound } };
+}
+
+export function chooseAnotherSource() {
+  state.isSwitching = true;
+  render();
+  loadSources();
+}
+
+export function keepSource() {
+  const { onAir } = state;
+  if (onAir) {
+    state.selectedId = onAir.source.id;
+    state.sourceKind = onAir.source.kind;
+    Object.assign(state.sound, { isOn: onAir.sound.isOn, option: onAir.sound.option });
+  }
+  state.isSwitching = false;
+  render();
+}
+
+export async function switchShare() {
+  state.isStarting = true;
+  render();
+  try {
+    await backend.switchShare(state.selectedId, soundChoice());
+    state.isSwitching = false;
+    rememberOnAir();
+  } catch (error) {
+    if (state.isLive) state.notice = messageOf(error);
+  }
+  state.isStarting = false;
+  notify(state.notice);
+}
+
+export async function soundChanged() {
+  if (!state.isLive || state.isSwitching) return;
+  rememberOnAir();
+  try {
+    await backend.changeSound(soundChoice());
+  } catch (error) {
     notify(messageOf(error));
   }
 }
@@ -54,6 +102,8 @@ export async function stopShare() {
 
 export function shareEnded(reason: string | null) {
   state.isLive = false;
+  state.isSwitching = false;
+  state.onAir = null;
   state.stats = null;
   state.requests = [];
   notify(reason ? `A transmissão parou: ${reason}` : "A transmissão terminou.");
@@ -67,7 +117,7 @@ export async function refreshStats() {
   } catch {
     return;
   }
-  if (state.isLive) renderIfViewing("share");
+  if (isOnAir()) refreshLive();
 }
 
 export function joinRequested(request: JoinRequest) {
@@ -88,26 +138,31 @@ function forgetRequest(id: string) {
   state.requests = state.requests.filter((request) => request.id !== id);
 }
 
-export async function answerRequest(id: string, accept: boolean) {
+export async function answerRequest(id: string, decision: Decision) {
   forgetRequest(id);
-  await backend.answerRequest(id, accept);
+  await backend.answerRequest(id, decision);
   render();
+  if (decision === "always") setTimeout(loadFriends, FRIEND_SAVING_MS);
 }
 
-export async function joinRoom() {
+export const joinWithCode = () => joinRoom({ code: state.joinCode });
+
+export async function joinRoom(destination: Destination) {
   if (state.joinStep !== "idle") return;
   state.joinStep = "searching";
+  state.joiningFriend = "friend" in destination ? destination.friend : "";
   state.joinError = "";
   render();
   try {
-    await backend.joinRoom(state.joinCode, state.name);
+    await backend.joinRoom(destination, state.name);
     state.isWatching = true;
+    state.isReconnecting = false;
     await applyVolume();
   } catch (error) {
     state.joinError = messageOf(error);
   }
   state.joinStep = "idle";
-  render();
+  await loadFriends();
 }
 
 const applyVolume = () => backend.setVolume((state.volume / 100) ** 3);
@@ -133,6 +188,11 @@ export async function leaveRoom() {
 export function watchEnded(reason: string | null) {
   state.isWatching = false;
   notify(reason ?? "Você saiu da sala.");
+}
+
+export function watchReconnecting(isReconnecting: boolean) {
+  state.isReconnecting = isReconnecting;
+  renderIfViewing("watch");
 }
 
 export async function runChecks() {

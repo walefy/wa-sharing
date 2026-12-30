@@ -145,7 +145,7 @@ mod tests {
     async fn stream_to(sound_output: gst::Element) -> (Host, Player) {
         let screen = "videotestsrc is-live=true ! video/x-raw,framerate=60/1";
         let (events, _) = unbounded_channel();
-        let host = Host::start(screen, Quality::MAX, true, events).unwrap();
+        let host = Host::start(screen, Quality::MAX, events).unwrap();
         let video = gst::ElementFactory::make("fakesink").build().unwrap();
         let (events, _) = unbounded_channel();
         let player = Player::new(video, sound_output, events).unwrap();

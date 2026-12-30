@@ -1,4 +1,5 @@
 use super::message::Envelope;
+use crate::identity::to_hex;
 use anyhow::{Context, Result};
 use base64::{Engine, prelude::BASE64_STANDARD};
 use chacha20poly1305::{ChaCha20Poly1305, KeyInit, Nonce, aead::Aead};
@@ -17,10 +18,10 @@ pub struct RoomCipher {
 }
 
 impl RoomCipher {
-    pub fn new(code: &str) -> Result<Self> {
+    pub fn new(room_secret: &str) -> Result<Self> {
         Ok(Self {
-            topic: hex(&derive(code, "topic")),
-            cipher: ChaCha20Poly1305::new(&derive(code, "key")),
+            topic: to_hex(&derive(room_secret, "topic")),
+            cipher: ChaCha20Poly1305::new(&derive(room_secret, "key")),
             throwaway_identity: SigningKey::from_bytes(&rand::random::<[u8; 32]>())?,
         })
     }
@@ -45,31 +46,27 @@ impl RoomCipher {
     }
 
     fn signed_event(&self, content: &str) -> Result<String> {
-        let author = hex(&self.throwaway_identity.verifying_key().to_bytes());
+        let author = to_hex(&self.throwaway_identity.verifying_key().to_bytes());
         let created_at = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
         let tags = json!([["t", self.topic]]);
         let signed_fields = json!([0, author, created_at, EPHEMERAL_KIND, tags, content]);
         let id = Sha256::digest(signed_fields.to_string());
         let signature = self.throwaway_identity.sign_raw(&id, &rand::random())?;
         let event = json!({
-            "id": hex(&id),
+            "id": to_hex(&id),
             "pubkey": author,
             "created_at": created_at,
             "kind": EPHEMERAL_KIND,
             "tags": tags,
             "content": content,
-            "sig": hex(&signature.to_bytes()),
+            "sig": to_hex(&signature.to_bytes()),
         });
         Ok(json!(["EVENT", event]).to_string())
     }
 }
 
-fn derive(code: &str, purpose: &str) -> Output<Sha256> {
-    Sha256::digest(format!("wa-sharing/1/{purpose}/{code}"))
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+fn derive(room_secret: &str, purpose: &str) -> Output<Sha256> {
+    Sha256::digest(format!("wa-sharing/1/{purpose}/{room_secret}"))
 }
 
 #[cfg(test)]

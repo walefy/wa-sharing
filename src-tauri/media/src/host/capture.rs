@@ -6,12 +6,15 @@ use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicU64, Ordering},
+        mpsc::{Sender, channel},
     },
     thread,
     time::Duration,
 };
 
 const CAPTURE_ENDED: &str = "capture-ended";
+const SOURCE_CHANGED: &str = "source-changed";
+const SWITCH_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_CONSECUTIVE_FAILURES: u32 = 5;
 const HEALTHY_FRAMES: u64 = 30;
 const RESTART_DELAY: Duration = Duration::from_millis(150);
@@ -105,8 +108,39 @@ pub fn renegotiate_memory_on_resize(pipeline: &gst::Pipeline) -> Result<()> {
     Ok(())
 }
 
+#[derive(Clone, Default)]
+pub struct Switcher(Arc<Mutex<Option<Switch>>>);
+
+struct Switch {
+    source: String,
+    done: Sender<()>,
+}
+
+impl Switcher {
+    pub fn switch(&self, pipeline: &gst::Pipeline, source: &str) -> Result<()> {
+        let (done, finished) = channel();
+        *self.0.lock().unwrap() = Some(Switch {
+            source: source.into(),
+            done,
+        });
+        let notice = gst::Structure::new_empty(SOURCE_CHANGED);
+        let message = gst::message::Application::builder(notice)
+            .src(pipeline)
+            .build();
+        bus::of(pipeline).post(message)?;
+        finished
+            .recv_timeout(SWITCH_TIMEOUT)
+            .context("A troca não funcionou. A transmissão pode ter terminado.")
+    }
+
+    fn take(&self) -> Option<Switch> {
+        self.0.lock().unwrap().take()
+    }
+}
+
 enum Incident {
     None,
+    SourceChanged,
     CaptureLost,
     EncoderFailed,
 }
@@ -115,6 +149,7 @@ pub struct Supervisor {
     pipeline: gst::glib::WeakRef<gst::Pipeline>,
     capture: gst::Bin,
     source: String,
+    switcher: Switcher,
     frames: Arc<AtomicU64>,
     sound_failures: Failures,
     events: Events,
@@ -127,6 +162,7 @@ impl Supervisor {
         pipeline: &gst::Pipeline,
         capture: gst::Bin,
         source: &str,
+        switcher: Switcher,
         frames: Arc<AtomicU64>,
         sound_failures: Failures,
         events: Events,
@@ -136,6 +172,7 @@ impl Supervisor {
             pipeline: pipeline.downgrade(),
             capture,
             source: source.to_owned(),
+            switcher,
             frames,
             sound_failures,
             events,
@@ -152,6 +189,7 @@ impl Supervisor {
             }
             let keep_running = match self.classify(&message) {
                 Incident::None => true,
+                Incident::SourceChanged => self.switch(),
                 Incident::CaptureLost => self.recover(),
                 Incident::EncoderFailed => self.give_up("O codificador de vídeo falhou."),
             };
@@ -165,6 +203,13 @@ impl Supervisor {
         let from_capture = self.is_from_capture(message);
         match message.view() {
             gst::MessageView::Application(_) if from_capture => Incident::CaptureLost,
+            gst::MessageView::Application(application)
+                if application
+                    .structure()
+                    .is_some_and(|notice| notice.name() == SOURCE_CHANGED) =>
+            {
+                Incident::SourceChanged
+            }
             gst::MessageView::Error(error) => {
                 bus::log_error(error);
                 if from_capture {
@@ -196,15 +241,31 @@ impl Supervisor {
         })
     }
 
-    fn recover(&mut self) -> bool {
-        let Some(pipeline) = self.pipeline.upgrade() else {
-            return false;
+    fn switch(&mut self) -> bool {
+        let Some(switch) = self.switcher.take() else {
+            return true;
         };
+        self.source = switch.source;
+        self.failures = 0;
+        let is_open = self.reopen();
+        if is_open {
+            let _ = switch.done.send(());
+        }
+        is_open
+    }
+
+    fn recover(&mut self) -> bool {
         self.count_failure();
         if self.failures > MAX_CONSECUTIVE_FAILURES {
             return self.give_up("A janela ou tela não está mais disponível.");
         }
+        self.reopen()
+    }
 
+    fn reopen(&mut self) -> bool {
+        let Some(pipeline) = self.pipeline.upgrade() else {
+            return false;
+        };
         let _ = self.capture.set_state(gst::State::Null);
         let _ = pipeline.remove(&self.capture);
         thread::sleep(RESTART_DELAY);

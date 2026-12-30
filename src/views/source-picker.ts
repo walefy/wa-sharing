@@ -1,7 +1,9 @@
 import type { Quality, Source, SourceKind } from "../backend";
-import { disabledIf, each, escapeHtml } from "../html";
+import { disabledIf, each, escapeHtml, when } from "../html";
 import { selectedSource, state } from "../state";
 import { thumbnailUrl } from "../thumbnails";
+import { friendsAllowed } from "./friends";
+import { requests } from "./live";
 import { soundSetup } from "./sound-setup";
 
 export const sourcePicker = () => `
@@ -21,6 +23,13 @@ export const sourcePicker = () => `
     </div>
   </section>
   <aside class="setup">
+    ${state.isSwitching ? requests() : qualitySetup()}
+    ${soundSetup()}
+    ${when(!state.isSwitching, hostName() + friendsAllowed())}
+    ${state.isSwitching ? switching() : launch()}
+  </aside>`;
+
+const qualitySetup = () => `
     <h2>Qualidade</h2>
     <div class="field">
       <span>Resolução</span>
@@ -35,10 +44,13 @@ export const sourcePicker = () => `
         ${qualityButton("fps", 30, "30")}
         ${qualityButton("fps", 60, "60")}
       </div>
-    </div>
-    ${soundSetup()}
-    ${launch()}
-  </aside>`;
+    </div>`;
+
+const hostName = () => `
+  <div class="field">
+    <label for="host-name">Seu nome para os amigos</label>
+    <input id="host-name" maxlength="24" autocomplete="off" value="${escapeHtml(state.name)}">
+  </div>`;
 
 const kindButton = (kind: SourceKind, label: string) => `
   <button data-kind="${kind}" aria-pressed="${state.sourceKind === kind}">${label}</button>`;
@@ -58,6 +70,15 @@ const sourceButton = (source: Source) => `
 
 const qualityButton = (setting: keyof Quality, value: number, label: string) => `
   <button data-${setting}="${value}" aria-pressed="${state.quality[setting] === value}">${label}</button>`;
+
+const switching = () => `
+  <div class="launch">
+    <p>Quem assiste continua conectado.</p>
+    <button class="primary" id="switch" ${disabledIf(!selectedSource() || state.isStarting)}>
+      ${state.isStarting ? "Trocando…" : "Trocar"}
+    </button>
+    <button class="secondary" id="keep-source" ${disabledIf(state.isStarting)}>Cancelar</button>
+  </div>`;
 
 function launch() {
   const source = selectedSource();

@@ -1,107 +1,156 @@
-use crate::relay::{Body, Envelope, Link, Role, new_code};
-use anyhow::Result;
-use std::{
-    collections::HashMap,
-    mem::replace,
-    sync::{Arc, Mutex, Weak},
-    time::Duration,
+use super::{
+    admission::Admission,
+    clean_name,
+    guests::{Guest, Guests, Stage},
+    proof::Meeting,
 };
+use crate::{
+    contacts::Contacts,
+    relay::{Body, Envelope, GuestCard, Link, Role, new_code, parse_code},
+};
+use anyhow::Result;
+use std::{iter::once, sync::Arc, time::Duration};
 use tokio::{
     sync::{mpsc::UnboundedSender, oneshot},
     task::{JoinHandle, spawn_blocking},
-    time::{sleep, timeout},
+    time::{interval, sleep},
 };
 use wa_media::Host;
 
 const MAX_VIEWERS: usize = 5;
 const MAX_REMEMBERED_GUESTS: usize = 500;
-const MAX_NAME_LENGTH: usize = 24;
-const DECISION_TIMEOUT: Duration = Duration::from_secs(75);
-const CONNECTION_TIMEOUT: Duration = Duration::from_secs(30);
+const CLEANING_INTERVAL: Duration = Duration::from_secs(5);
 const FAREWELL_TIME: Duration = Duration::from_secs(1);
+
+#[derive(Clone, Copy, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Decision {
+    Refuse,
+    Once,
+    Always,
+}
 
 pub struct JoinRequest {
     pub id: u64,
     pub name: String,
-    pub decision: oneshot::Sender<bool>,
+    pub can_be_kept: bool,
+    pub decision: oneshot::Sender<Decision>,
 }
-
-enum Guest {
-    Waiting,
-    Offered(String),
-    Answered,
-    Refused(String),
-}
-
-type Guests = Arc<Mutex<HashMap<u64, Guest>>>;
 
 pub struct Room {
     pub code: String,
-    link: Arc<Link>,
-    guests: Guests,
-    reception: JoinHandle<()>,
+    reception: Arc<Reception>,
+    task: JoinHandle<()>,
+}
+
+pub(super) struct Reception {
+    pub link: Link,
+    pub guests: Guests,
+    pub host: Arc<Host>,
+    pub host_name: String,
+    pub contacts: Arc<Contacts>,
+    requests: UnboundedSender<JoinRequest>,
 }
 
 impl Room {
-    pub fn open(host: Arc<Host>, requests: UnboundedSender<JoinRequest>) -> Result<Self> {
-        Self::open_on(&super::public_relays(), host, requests)
+    pub fn open(
+        host: Arc<Host>,
+        contacts: Arc<Contacts>,
+        host_name: &str,
+        requests: UnboundedSender<JoinRequest>,
+    ) -> Result<Self> {
+        Self::open_on(&super::public_relays(), host, contacts, host_name, requests)
     }
 
     pub(super) fn open_on(
         relays: &[String],
         host: Arc<Host>,
+        contacts: Arc<Contacts>,
+        host_name: &str,
         requests: UnboundedSender<JoinRequest>,
     ) -> Result<Self> {
         let code = new_code();
-        let link = Arc::new(Link::open(&code, Role::Host, relays)?);
-        let guests = Guests::default();
-        let reception = Reception {
-            link: link.clone(),
-            guests: guests.clone(),
+        let friends = contacts
+            .list()
+            .into_iter()
+            .filter(|friend| friend.may_watch_me);
+        let rooms_of_friends = friends.flat_map(|friend| contacts.rooms_open_to(&friend.id));
+        let rooms: Vec<String> = once(parse_code(&code)?).chain(rooms_of_friends).collect();
+        let reception = Arc::new(Reception {
+            link: Link::open(&rooms, Role::Host, relays)?,
+            guests: Guests::default(),
             host,
+            host_name: clean_name(host_name),
+            contacts,
             requests,
-        };
+        });
         Ok(Self {
             code,
-            link,
-            guests,
-            reception: tokio::spawn(reception.run()),
+            task: tokio::spawn(reception.clone().run()),
+            reception,
         })
     }
 
     pub fn is_ready(&self) -> bool {
-        self.link.is_online()
+        self.reception.link.is_online()
+    }
+
+    pub fn viewers(&self) -> Vec<String> {
+        let host = &self.reception.host;
+        let guests = self.reception.guests.lock();
+        let connected = guests.iter().filter(|(peer, _)| host.is_connected(**peer));
+        let mut names: Vec<String> = connected.map(|(_, guest)| guest.name.clone()).collect();
+        names.sort();
+        names
+    }
+
+    pub fn revoke(&self, id: &str) {
+        self.reception.guests.revoke(id);
     }
 
     pub async fn close(self) {
-        self.reception.abort();
-        let guests: Vec<u64> = self.guests.lock().unwrap().keys().copied().collect();
+        self.task.abort();
+        let _ = self.task.await;
+        let guests: Vec<u64> = self.reception.guests.lock().keys().copied().collect();
         if guests.is_empty() {
             return;
         }
         for guest in guests {
-            self.link.send(guest, Body::Gone);
+            self.reception.link.send(guest, Body::Gone);
         }
+        let reception = self.reception;
         tokio::spawn(async move {
             sleep(FAREWELL_TIME).await;
-            drop(self.link);
+            drop(reception);
         });
     }
 }
 
-struct Reception {
-    link: Arc<Link>,
-    guests: Guests,
-    host: Arc<Host>,
-    requests: UnboundedSender<JoinRequest>,
-}
-
 impl Reception {
-    async fn run(self) {
-        while let Some(Envelope { peer, body, .. }) = self.link.recv().await {
+    async fn run(self: Arc<Self>) {
+        let mut cleaning = interval(CLEANING_INTERVAL);
+        loop {
+            let message = tokio::select! {
+                message = self.link.recv() => message,
+                _ = cleaning.tick() => {
+                    let host = self.host.clone();
+                    let _ = spawn_blocking(move || host.remove_gone_viewers()).await;
+                    continue;
+                }
+            };
+            let Some(Envelope { peer, body, .. }) = message else {
+                return;
+            };
             match body {
-                Body::Join { name, hears_sound } => self.receive_guest(peer, &name, hears_sound),
-                Body::Answer { sdp } => self.finish_connection(peer, &sdp).await,
+                Body::Join {
+                    name,
+                    hears_sound,
+                    guest,
+                } => self.receive_guest(peer, &name, hears_sound, guest),
+                Body::Answer { sdp, signature } => {
+                    self.finish_connection(peer, &sdp, signature.as_deref())
+                        .await;
+                }
                 Body::Ping => self.confirm_presence(peer),
                 Body::Leave => self.dismiss(peer).await,
                 _ => {}
@@ -109,61 +158,87 @@ impl Reception {
         }
     }
 
-    fn receive_guest(&self, peer: u64, name: &str, hears_sound: bool) {
-        let reply = match self.guests.lock().unwrap().get(&peer) {
-            Some(Guest::Waiting) => Some(Body::Waiting),
-            Some(Guest::Offered(sdp)) => Some(Body::Offer { sdp: sdp.clone() }),
-            Some(Guest::Refused(reason)) => Some(Body::Refused {
-                reason: reason.clone(),
-            }),
-            Some(Guest::Answered) => return,
-            None => None,
+    fn receive_guest(
+        self: &Arc<Self>,
+        peer: u64,
+        name: &str,
+        hears_sound: bool,
+        card: Option<GuestCard>,
+    ) {
+        let stage = self
+            .guests
+            .lock()
+            .get(&peer)
+            .map(|guest| guest.stage.clone());
+        let reply = match stage {
+            Some(Stage::Waiting) => Body::Waiting,
+            Some(Stage::Offered { sdp, host }) => Body::Offer { sdp, host },
+            Some(Stage::Refused(reason)) => Body::Refused { reason },
+            Some(Stage::Answered) => return,
+            None => self.welcome(peer, name, hears_sound, card),
         };
-        let reply = reply.unwrap_or_else(|| self.ask_for_entry(peer, name, hears_sound));
         self.link.send(peer, reply);
     }
 
-    fn ask_for_entry(&self, peer: u64, name: &str, hears_sound: bool) -> Body {
-        if self.is_full() {
+    fn welcome(
+        self: &Arc<Self>,
+        peer: u64,
+        name: &str,
+        hears_sound: bool,
+        card: Option<GuestCard>,
+    ) -> Body {
+        let id = self.meeting(peer).proven_guest(card);
+        let is_known = id
+            .as_ref()
+            .is_some_and(|id| self.guests.was_admitted(id) || self.contacts.may_watch_me(id));
+        let previous = match &id {
+            Some(id) if is_known => self.guests.admit(id, peer),
+            _ => None,
+        };
+        if self.is_full(previous) {
             return Body::Refused {
                 reason: "A sala está cheia.".into(),
             };
         }
-        self.guests.lock().unwrap().insert(peer, Guest::Waiting);
-        let (decision_tx, decision) = oneshot::channel();
-        let _ = self.requests.send(JoinRequest {
-            id: peer,
-            name: clean_name(name),
-            decision: decision_tx,
-        });
+        let name = clean_name(name);
+        let guest = Guest {
+            name: name.clone(),
+            id: id.clone(),
+            stage: Stage::Waiting,
+        };
+        self.guests.lock().insert(peer, guest);
+
         let admission = Admission {
             peer,
+            name,
+            id,
             hears_sound,
-            link: self.link.clone(),
-            guests: self.guests.clone(),
-            host: Arc::downgrade(&self.host),
+            reception: Arc::downgrade(self),
         };
-        tokio::spawn(admission.run(decision));
+        if is_known {
+            tokio::spawn(admission.readmit(previous));
+        } else {
+            tokio::spawn(admission.ask(&self.requests));
+        }
         Body::Waiting
     }
 
-    fn is_full(&self) -> bool {
-        let guests = self.guests.lock().unwrap();
-        let waiting = guests
-            .values()
-            .filter(|guest| matches!(guest, Guest::Waiting))
-            .count();
-        self.host.viewer_count() + waiting >= MAX_VIEWERS || guests.len() > MAX_REMEMBERED_GUESTS
+    pub fn meeting(&self, peer: u64) -> Meeting {
+        Meeting {
+            topic: self.link.topic(peer),
+            peer,
+        }
     }
 
-    async fn finish_connection(&self, peer: u64, sdp: &str) {
-        let is_first_answer = self
-            .guests
-            .lock()
-            .unwrap()
-            .get_mut(&peer)
-            .is_some_and(|guest| matches!(replace(guest, Guest::Answered), Guest::Offered(_)));
-        if !is_first_answer {
+    fn is_full(&self, leaving: Option<u64>) -> bool {
+        let is_leaving = leaving.is_some_and(|peer| self.host.has_viewer(peer));
+        let viewers = self.host.viewer_count() - usize::from(is_leaving);
+        viewers + self.guests.waiting_count() >= MAX_VIEWERS
+            || self.guests.lock().len() > MAX_REMEMBERED_GUESTS
+    }
+
+    async fn finish_connection(&self, peer: u64, sdp: &str, signature: Option<&str>) {
+        if !self.take_answer(peer, sdp, signature) {
             return;
         }
         if let Err(error) = self.host.answer(peer, sdp).await {
@@ -171,9 +246,34 @@ impl Reception {
         }
     }
 
+    fn take_answer(&self, peer: u64, sdp: &str, signature: Option<&str>) -> bool {
+        let meeting = self.meeting(peer);
+        let mut guests = self.guests.lock();
+        let Some(guest) = guests.get_mut(&peer) else {
+            return false;
+        };
+        let Stage::Offered { sdp: offer, .. } = &guest.stage else {
+            return false;
+        };
+        let is_authentic = guest.id.as_ref().is_none_or(|id| {
+            signature.is_some_and(|signature| meeting.is_answer_from(id, offer, sdp, signature))
+        });
+        if is_authentic {
+            guest.stage = Stage::Answered;
+        }
+        is_authentic
+    }
+
     fn confirm_presence(&self, peer: u64) {
+        let can_return = self
+            .guests
+            .lock()
+            .get(&peer)
+            .is_some_and(|guest| guest.id.is_some());
         let reply = if self.host.has_viewer(peer) {
             Body::Alive
+        } else if can_return {
+            Body::Lost
         } else {
             Body::Gone
         };
@@ -181,82 +281,11 @@ impl Reception {
     }
 
     async fn dismiss(&self, peer: u64) {
-        self.guests.lock().unwrap().remove(&peer);
+        self.guests.dismiss(peer);
         remove_viewer(self.host.clone(), peer).await;
     }
 }
 
-struct Admission {
-    peer: u64,
-    hears_sound: bool,
-    link: Arc<Link>,
-    guests: Guests,
-    host: Weak<Host>,
-}
-
-impl Admission {
-    async fn run(self, decision: oneshot::Receiver<bool>) {
-        let accepted = matches!(timeout(DECISION_TIMEOUT, decision).await, Ok(Ok(true)));
-        if !accepted {
-            return self.refuse("Sua entrada não foi aceita.");
-        }
-        if !self.send_offer().await {
-            return;
-        }
-        sleep(CONNECTION_TIMEOUT).await;
-        self.free_place_if_not_connected().await;
-    }
-
-    async fn send_offer(&self) -> bool {
-        let Some(host) = self.host.upgrade() else {
-            return false;
-        };
-        match host.offer(self.peer, self.hears_sound).await {
-            Ok(sdp) => {
-                self.remember(Guest::Offered(sdp.clone()));
-                self.link.send(self.peer, Body::Offer { sdp });
-                true
-            }
-            Err(error) => {
-                eprintln!("oferta: {error:#}");
-                self.refuse("Quem transmite não conseguiu abrir a conexão. Tente de novo.");
-                false
-            }
-        }
-    }
-
-    async fn free_place_if_not_connected(&self) {
-        let Some(host) = self.host.upgrade() else {
-            return;
-        };
-        if !host.is_connected(self.peer) {
-            remove_viewer(host, self.peer).await;
-        }
-    }
-
-    fn refuse(&self, reason: &str) {
-        self.remember(Guest::Refused(reason.into()));
-        let reason = reason.into();
-        self.link.send(self.peer, Body::Refused { reason });
-    }
-
-    fn remember(&self, guest: Guest) {
-        self.guests.lock().unwrap().insert(self.peer, guest);
-    }
-}
-
-async fn remove_viewer(host: Arc<Host>, peer: u64) {
+pub(super) async fn remove_viewer(host: Arc<Host>, peer: u64) {
     let _ = spawn_blocking(move || host.remove(peer)).await;
-}
-
-fn clean_name(name: &str) -> String {
-    let name: String = name
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(MAX_NAME_LENGTH)
-        .collect();
-    match name.trim() {
-        "" => "Sem nome".into(),
-        name => name.into(),
-    }
 }

@@ -46,6 +46,18 @@ export type Check = {
 export type JoinRequest = {
   id: string;
   name: string;
+  canBeKept: boolean;
+};
+
+export type Decision = "refuse" | "once" | "always";
+
+export type Destination = { code: string } | { friend: string };
+
+export type Friend = {
+  id: string;
+  name: string;
+  mayWatchMe: boolean;
+  letsMeWatch: boolean;
 };
 
 export type Events = {
@@ -53,6 +65,7 @@ export type Events = {
   joinWaiting(): void;
   shareEnded(reason: string | null): void;
   watchEnded(reason: string | null): void;
+  watchReconnecting(isReconnecting: boolean): void;
 };
 
 export interface Backend {
@@ -60,13 +73,20 @@ export interface Backend {
   sources(): Promise<Source[]>;
   thumbnail(sourceId: string): Promise<Blob | null>;
   soundPrograms(): Promise<SoundPrograms | null>;
-  startShare(sourceId: string, quality: Quality, sound: SoundChoice): Promise<void>;
+  startShare(sourceId: string, quality: Quality, sound: SoundChoice, name: string): Promise<void>;
+  switchShare(sourceId: string, sound: SoundChoice): Promise<void>;
+  changeSound(sound: SoundChoice): Promise<void>;
   stopShare(): Promise<void>;
   stats(): Promise<Stats>;
-  answerRequest(id: string, accept: boolean): Promise<void>;
-  joinRoom(code: string, name: string): Promise<void>;
+  answerRequest(id: string, decision: Decision): Promise<void>;
+  friends(): Promise<Friend[]>;
+  forgetHost(id: string): Promise<void>;
+  stopLettingWatch(id: string): Promise<void>;
+  joinRoom(destination: Destination, name: string): Promise<void>;
   leaveRoom(): Promise<void>;
   setVolume(volume: number): Promise<void>;
   diagnose(onCheck: (check: Check) => void): Promise<void>;
+  checkUpdate(): Promise<string | null>;
+  installUpdate(onProgress: (percent: number) => void): Promise<void>;
   listen(events: Events): void;
 }

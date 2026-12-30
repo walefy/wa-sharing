@@ -10,8 +10,18 @@
   display: grid;
   gap: 8px;
 }
+.field input {
+  min-width: 0;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
 .launch {
-  margin-top: auto;
+  position: sticky;
+  bottom: 0;
+  margin: auto -24px -24px;
+  padding: 16px 24px 24px;
+  background: var(--panel);
   display: grid;
   gap: 14px;
 }

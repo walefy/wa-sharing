@@ -1,4 +1,5 @@
 import { disabledIf, escapeHtml, when } from "../html";
+import { friendsToWatch } from "./friends";
 import { type JoinStep, state } from "../state";
 
 const joinLabels: Record<JoinStep, string> = {
@@ -9,10 +10,13 @@ const joinLabels: Record<JoinStep, string> = {
 
 export const watch = () => (state.isWatching ? watching() : joinForm());
 
+const watchingText = "O vídeo abriu em outra janela. Dê dois cliques nele para usar a tela cheia.";
+const reconnectingText = "A conexão caiu. O app tenta voltar por um minuto, sem pedir entrada de novo.";
+
 const watching = () => `
   <section class="join">
-    <h1>Você está assistindo</h1>
-    <p>O vídeo abriu em outra janela. Dê dois cliques nele para usar a tela cheia.</p>
+    <h1>${state.isReconnecting ? "Reconectando…" : "Você está assistindo"}</h1>
+    <p role="status">${state.isReconnecting ? reconnectingText : watchingText}</p>
     <div class="volume">
       <label for="volume">Volume</label>
       <input id="volume" type="range" min="0" max="100" value="${state.volume}">
@@ -23,6 +27,7 @@ const watching = () => `
 const joinForm = () => `
   <section class="join">
     <h1>Entrar em uma sala</h1>
+    ${friendsToWatch()}
     <p>Cole o código que seu amigo enviou. Ele precisa aceitar sua entrada.</p>
     <form id="join">
       <label for="name">Seu nome</label>
@@ -32,7 +37,7 @@ const joinForm = () => `
       <label for="code">Código da sala</label>
       <div>
         <input id="code" autocomplete="off" spellcheck="false" value="${escapeHtml(state.joinCode)}" required>
-        <button class="primary" ${disabledIf(state.joinStep !== "idle")}>${joinLabels[state.joinStep]}</button>
+        <button class="primary" ${disabledIf(state.joinStep !== "idle")}>${joinLabels[state.joiningFriend ? "idle" : state.joinStep]}</button>
       </div>
       ${when(state.joinError, `<p class="join-error" role="alert">${escapeHtml(state.joinError)}</p>`)}
     </form>

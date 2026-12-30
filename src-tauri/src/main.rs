@@ -3,17 +3,22 @@
 #[cfg(windows)]
 mod bundled;
 mod capture;
+mod contacts;
 mod diagnose;
+mod friends;
+mod identity;
 mod player_window;
 mod relay;
 mod share;
 mod signaling;
 mod sound;
 mod state;
+mod update;
 mod watch;
 
+use contacts::Contacts;
 use state::App;
-use std::time::Duration;
+use std::{path::PathBuf, time::Duration};
 use tauri::{
     Manager, Window, WindowEvent,
     ipc::{Channel, Response},
@@ -56,6 +61,12 @@ fn quit_with_main_window(window: &Window, event: &WindowEvent) {
     }
 }
 
+fn package_to_install() -> Option<PathBuf> {
+    let mut arguments = std::env::args_os();
+    arguments.find(|argument| argument == update::INSTALL_ARGUMENT)?;
+    arguments.next().map(PathBuf::from)
+}
+
 fn main() {
     #[cfg(windows)]
     bundled::use_bundled_plugins();
@@ -67,17 +78,36 @@ fn main() {
         let exit_code = if diagnose::self_check() { 0 } else { 1 };
         std::process::exit(exit_code);
     }
+    if let Some(package) = package_to_install() {
+        let installed = tauri::async_runtime::block_on(update::install(&package));
+        if let Err(error) = &installed {
+            eprintln!("{error:#}");
+        }
+        std::process::exit(if installed.is_ok() { 0 } else { 1 });
+    }
+    update::clean_leftovers();
     tauri::Builder::default()
-        .manage(App::default())
+        .setup(|app| {
+            let folder = app.path().app_config_dir()?;
+            app.manage(App::new(Contacts::load(&folder)));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             sources,
             thumbnail,
             sound_programs,
             diagnose,
             share::start_share,
+            share::switch_share,
+            share::change_sound,
             share::stop_share,
             share::share_stats,
             share::answer_request,
+            friends::friends,
+            friends::forget_host,
+            friends::stop_letting_watch,
+            update::check_update,
+            update::install_update,
             watch::join_room,
             watch::leave_room,
             watch::set_volume,

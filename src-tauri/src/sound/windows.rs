@@ -1,7 +1,9 @@
-use super::{Programs, is_call_program};
+use super::{
+    Programs,
+    call_process::{Process, Processes, main_call_process},
+};
 use crate::capture::{is_window, window_process};
 use gst::prelude::*;
-use std::collections::HashMap;
 use windows::Win32::{
     Foundation::CloseHandle,
     System::Diagnostics::ToolHelp::{
@@ -11,11 +13,6 @@ use windows::Win32::{
 };
 
 const WHOLE_COMPUTER: &str = "wasapi2src loopback=true low-latency=true";
-
-struct Process {
-    parent: u32,
-    name: String,
-}
 
 pub fn can_isolate_programs() -> bool {
     gst::ElementFactory::make("wasapi2src")
@@ -37,7 +34,9 @@ pub fn inputs(source: &str, _program: Option<&str>) -> Vec<String> {
             .into_iter()
             .collect(),
         (true, false) => vec![],
-        (false, true) => vec![all_except(call_process().unwrap_or_else(std::process::id))],
+        (false, true) => vec![all_except(
+            main_call_process(&processes()).unwrap_or_else(std::process::id),
+        )],
         (false, false) => vec![WHOLE_COMPUTER.into()],
     }
 }
@@ -50,21 +49,8 @@ fn all_except(id: u32) -> String {
     format!("{WHOLE_COMPUTER} loopback-mode=exclude-process-tree loopback-target-pid={id}")
 }
 
-fn call_process() -> Option<u32> {
-    let processes = processes();
-    processes
-        .iter()
-        .find(|(_, process)| {
-            let started_by_itself = processes
-                .get(&process.parent)
-                .is_some_and(|parent| parent.name == process.name);
-            is_call_program(&process.name) && !started_by_itself
-        })
-        .map(|(id, _)| *id)
-}
-
-fn processes() -> HashMap<u32, Process> {
-    let mut processes = HashMap::new();
+fn processes() -> Processes {
+    let mut processes = Processes::new();
     let mut entry = PROCESSENTRY32W {
         dwSize: size_of::<PROCESSENTRY32W>() as u32,
         ..Default::default()

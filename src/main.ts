@@ -14,27 +14,31 @@ import {
   runChecks,
   shareEnded,
   watchEnded,
+  watchReconnecting,
 } from "./actions";
 import { backend } from "./backend";
 import { listenToUser } from "./events";
+import { loadFriends } from "./friends";
 import { render } from "./render";
-import { state } from "./state";
+import { isChoosingSource } from "./state";
+import { watchForUpdates } from "./update";
 
 const STATS_INTERVAL_MS = 1000;
 const PROGRAMS_INTERVAL_MS = 2000;
 
 function reloadSourcesOnReturn() {
-  const isChoosing = state.view === "share" && !state.isLive && !state.isStarting;
-  if (isChoosing) loadSources();
+  if (isChoosingSource()) loadSources();
 }
 
 restoreAccent();
 render();
 listenToUser();
-backend.listen({ joinRequested, joinWaiting, shareEnded, watchEnded });
+backend.listen({ joinRequested, joinWaiting, shareEnded, watchEnded, watchReconnecting });
 window.addEventListener("focus", reloadSourcesOnReturn);
 setInterval(refreshStats, STATS_INTERVAL_MS);
 setInterval(loadSoundPrograms, PROGRAMS_INTERVAL_MS);
 loadSources();
 loadSoundPrograms();
+loadFriends();
 runChecks();
+watchForUpdates();

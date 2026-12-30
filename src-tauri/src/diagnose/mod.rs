@@ -66,6 +66,7 @@ pub fn self_check() -> bool {
 
 pub async fn run(emit: impl Fn(Check)) {
     let this_pc = async {
+        emit(system::app_version());
         emit(system::operating_system());
         emit(system::app_files());
         emit(video::capture().await);

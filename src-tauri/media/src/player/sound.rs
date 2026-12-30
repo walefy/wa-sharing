@@ -69,6 +69,18 @@ pub fn play(
     Ok(())
 }
 
+pub fn release_output(pipeline: &gst::Pipeline, output: &gst::Element) {
+    let Some(bin) = pipeline
+        .by_name(BIN)
+        .and_then(|bin| bin.downcast::<gst::Bin>().ok())
+    else {
+        return;
+    };
+    let _ = bin.set_state(gst::State::Null);
+    let _ = bin.remove(output);
+    let _ = pipeline.remove(&bin);
+}
+
 fn keep_failures_inside(pad: &gst::Pad) {
     pad.add_probe(gst::PadProbeType::BUFFER, |pad, info| {
         let Some(gst::PadProbeData::Buffer(buffer)) = info.data.take() else {

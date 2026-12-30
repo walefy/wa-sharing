@@ -1,9 +1,8 @@
 use super::{
-    JoinRequest, Room,
-    entry::{request_entry, request_entry_on},
-    public_relays,
+    Accepted, Decision, Destination, JoinRequest, NoEntry, Presence, Room, Session, Visitor,
+    entry::request_entry_on, public_relays,
 };
-use crate::relay::new_code;
+use crate::{contacts::Contacts, relay::new_code};
 use axum::{
     Router,
     extract::{
@@ -63,14 +62,32 @@ async fn repeat_events(mut socket: WebSocket, bus: Bus) {
     }
 }
 
-fn open_room(relays: &[String]) -> (Arc<Host>, Room, UnboundedReceiver<JoinRequest>) {
+fn new_contacts() -> Arc<Contacts> {
+    Arc::new(Contacts::temporary())
+}
+
+fn bia(contacts: &Arc<Contacts>) -> Visitor {
+    Visitor {
+        name: " Bia\n".into(),
+        contacts: contacts.clone(),
+    }
+}
+
+fn code_of(room: &Room) -> Destination {
+    Destination::Code(room.code.clone())
+}
+
+fn open_room(
+    relays: &[String],
+    contacts: &Arc<Contacts>,
+) -> (Arc<Host>, Room, UnboundedReceiver<JoinRequest>) {
     gst::init().unwrap();
     let source = "videotestsrc is-live=true \
                   ! video/x-raw,format=NV12,width=1920,height=1080,framerate=60/1";
     let (events, _) = unbounded_channel();
-    let host = Arc::new(Host::start(source, Quality::MAX, true, events).unwrap());
+    let host = Arc::new(Host::start(source, Quality::MAX, events).unwrap());
     let (requests_tx, requests) = unbounded_channel();
-    let room = Room::open_on(relays, host.clone(), requests_tx).unwrap();
+    let room = Room::open_on(relays, host.clone(), contacts.clone(), "Teco", requests_tx).unwrap();
     (host, room, requests)
 }
 
@@ -88,26 +105,27 @@ async fn internet_room() {
 
 async fn refuse_then_accept(relays: &[String]) {
     let started = Instant::now();
-    let (host, room, mut requests) = open_room(relays);
+    let (host, room, mut requests) = open_room(relays, &new_contacts());
     while !room.is_ready() {
         sleep(Duration::from_millis(20)).await;
     }
     println!("sala pronta em {:.0?}", started.elapsed());
 
     let decisions = tokio::spawn(async move {
-        for accept in [false, true] {
+        for decision in [Decision::Refuse, Decision::Once] {
             let request = requests.recv().await.unwrap();
             assert_eq!(request.name, "Bia");
-            let _ = request.decision.send(accept);
+            let _ = request.decision.send(decision);
         }
         requests
     });
-    let refusal = request_entry_on(relays, &room.code, "Bia", || {}).await;
+    let guest = new_contacts();
+    let refusal = request_entry_on(relays, &code_of(&room), bia(&guest), || {}).await;
     let refusal = refusal.err().unwrap().to_string();
     assert_eq!(refusal, "Sua entrada não foi aceita.");
 
     let started = Instant::now();
-    let accepted = request_entry_on(relays, &room.code, " Bia\n", || {})
+    let accepted = request_entry_on(relays, &code_of(&room), bia(&guest), || {})
         .await
         .unwrap();
     let sink = gst::ElementFactory::make("fakesink").build().unwrap();
@@ -122,9 +140,9 @@ async fn refuse_then_accept(relays: &[String]) {
         .await
         .expect("vídeo não chegou");
 
-    assert!(session.is_alive().await);
+    assert_eq!(session.presence().await, Presence::Alive);
     session.leave().await;
-    assert!(!session.is_alive().await);
+    assert_eq!(session.presence().await, Presence::Ended);
     assert_eq!(host.viewer_count(), 0);
     let mut requests = decisions.await.unwrap();
     assert!(requests.try_recv().is_err(), "pedido repetido");
@@ -152,7 +170,13 @@ async fn wait_frames(player: &Player, count: u64) {
 async fn missing_room_fails_fast() {
     let relays = [local_relay().await];
     let started = Instant::now();
-    let entry = request_entry_on(&relays, &new_code(), "Bia", || panic!("sala inexistente")).await;
+    let entry = request_entry_on(
+        &relays,
+        &Destination::Code(new_code()),
+        bia(&new_contacts()),
+        || panic!("sala inexistente"),
+    )
+    .await;
     let error = entry.err().unwrap().to_string();
     assert!(error.starts_with("Sala não encontrada"), "{error}");
     assert!(started.elapsed() < Duration::from_secs(8));
@@ -162,27 +186,33 @@ async fn missing_room_fails_fast() {
 #[ignore = "usa a internet"]
 async fn internet_missing_room() {
     let started = Instant::now();
-    let entry = request_entry(&new_code(), "Bia", || {}).await;
+    let entry = request_entry_on(
+        &public_relays(),
+        &Destination::Code(new_code()),
+        bia(&new_contacts()),
+        || {},
+    )
+    .await;
     println!("{} em {:.1?}", entry.err().unwrap(), started.elapsed());
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn closing_the_room_warns_the_viewer() {
     let relays = [local_relay().await];
-    let (_host, room, mut requests) = open_room(&relays);
+    let (_host, room, mut requests) = open_room(&relays, &new_contacts());
     tokio::spawn(async move {
         while let Some(request) = requests.recv().await {
-            let _ = request.decision.send(true);
+            let _ = request.decision.send(Decision::Once);
         }
     });
-    let accepted = request_entry_on(&relays, &room.code, "Bia", || {})
+    let accepted = request_entry_on(&relays, &code_of(&room), bia(&new_contacts()), || {})
         .await
         .unwrap();
     let session = accepted.into_session();
-    assert!(session.is_alive().await);
+    assert_eq!(session.presence().await, Presence::Alive);
     room.close().await;
     let asked = Instant::now();
-    assert!(!session.is_alive().await);
+    assert_eq!(session.presence().await, Presence::Ended);
     assert!(asked.elapsed() < Duration::from_secs(2));
 }
 
@@ -191,4 +221,83 @@ fn silent_sink() -> gst::Element {
         .property("sync", true)
         .build()
         .unwrap()
+}
+
+async fn new_player() -> (Player, UnboundedReceiver<MediaEvent>) {
+    let (events_tx, events) = unbounded_channel();
+    let player = Player::new(silent_sink(), silent_sink(), events_tx).unwrap();
+    (player, events)
+}
+
+async fn enter(accepted: Accepted) -> (Player, Arc<Session>) {
+    let (player, mut events) = new_player().await;
+    let session = accepted.connect(&player).await.unwrap();
+    timeout(Duration::from_secs(15), wait_connected(&mut events))
+        .await
+        .expect("não conectou");
+    session.remember_host();
+    (player, session)
+}
+
+fn answer_next(mut requests: UnboundedReceiver<JoinRequest>, decision: Decision) {
+    tokio::spawn(async move {
+        let request = requests.recv().await.unwrap();
+        assert!(request.can_be_kept);
+        let _ = request.decision.send(decision);
+        assert!(requests.recv().await.is_none(), "pediu entrada de novo");
+    });
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kept_friend_enters_the_next_room_without_code_or_approval() {
+    let relays = [local_relay().await];
+    let (host_contacts, guest) = (new_contacts(), new_contacts());
+
+    let (_host, room, requests) = open_room(&relays, &host_contacts);
+    answer_next(requests, Decision::Always);
+    let entry = request_entry_on(&relays, &code_of(&room), bia(&guest), || {}).await;
+    let (player, _session) = enter(entry.unwrap()).await;
+    drop(player);
+    room.close().await;
+
+    let [friend] = guest.list().try_into().unwrap();
+    assert_eq!((friend.name.as_str(), friend.lets_me_watch), ("Teco", true));
+    let destination = Destination::Friend(friend.id);
+
+    let (_host, room, mut requests) = open_room(&relays, &host_contacts);
+    let entry = request_entry_on(&relays, &destination, bia(&guest), || {}).await;
+    let (_player, _session) = enter(entry.unwrap()).await;
+    assert!(requests.try_recv().is_err());
+    assert_eq!(room.viewers(), ["Bia"]);
+    room.close().await;
+
+    host_contacts.stop_letting_watch(&guest.identity.id());
+    let (_host, _room, _requests) = open_room(&relays, &host_contacts);
+    let entry = request_entry_on(&relays, &destination, bia(&guest), || {}).await;
+    assert!(matches!(entry, Err(NoEntry::RoomNotFound)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dropped_viewer_returns_without_asking_again() {
+    let relays = [local_relay().await];
+    let (host, room, requests) = open_room(&relays, &new_contacts());
+    answer_next(requests, Decision::Once);
+    let guest = new_contacts();
+    let entry = request_entry_on(&relays, &code_of(&room), bia(&guest), || {}).await;
+    let (player, session) = enter(entry.unwrap()).await;
+    assert!(guest.list().is_empty());
+
+    tokio::task::block_in_place(|| player.start_new_connection()).unwrap();
+    let returned = session.return_to_room().await.unwrap();
+    let returned = returned.connect(&player).await.unwrap();
+    timeout(Duration::from_secs(5), wait_frames(&player, 200))
+        .await
+        .expect("vídeo não voltou");
+    assert_eq!(host.viewer_count(), 1);
+    assert_eq!(returned.presence().await, Presence::Alive);
+    assert_eq!(session.presence().await, Presence::Lost);
+
+    room.close().await;
+    let ended = returned.return_to_room().await;
+    assert!(matches!(ended, Err(NoEntry::Denied(_))));
 }

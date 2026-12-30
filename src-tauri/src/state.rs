@@ -1,8 +1,8 @@
-use crate::{share::Share, watch::Viewing};
+use crate::{contacts::Contacts, share::Share, signaling::Decision, watch::Viewing};
 use std::{
     collections::HashMap,
     sync::{
-        Mutex,
+        Arc, Mutex,
         atomic::{AtomicU64, Ordering},
     },
 };
@@ -13,16 +13,25 @@ pub const MAIN_WINDOW: &str = "main";
 
 pub type Reply<T> = Result<T, String>;
 
-#[derive(Default)]
 pub struct App {
+    pub contacts: Arc<Contacts>,
     pub share: AsyncMutex<Option<Share>>,
     pub viewing: Mutex<Option<Viewing>>,
-    pub pending_requests: Mutex<HashMap<u64, oneshot::Sender<bool>>>,
-    pub viewer_names: Mutex<HashMap<u64, String>>,
+    pub pending_requests: Mutex<HashMap<u64, oneshot::Sender<Decision>>>,
     last_id: AtomicU64,
 }
 
 impl App {
+    pub fn new(contacts: Contacts) -> Self {
+        Self {
+            contacts: Arc::new(contacts),
+            share: AsyncMutex::default(),
+            viewing: Mutex::default(),
+            pending_requests: Mutex::default(),
+            last_id: AtomicU64::default(),
+        }
+    }
+
     pub fn next_id(&self) -> u64 {
         self.last_id.fetch_add(1, Ordering::Relaxed)
     }

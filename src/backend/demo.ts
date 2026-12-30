@@ -1,4 +1,4 @@
-import type { Backend, Check, Source, SoundStatus } from "./types";
+import type { Backend, Check, Friend, Source, SoundStatus } from "./types";
 
 const sources: Source[] = [
   { id: "s1", kind: "screen", title: "Tela 1", detail: "2560 × 1440, 165 Hz" },
@@ -30,6 +30,11 @@ const checks: Check[] = [
     result: "Provável",
     fix: "A conexão direta ainda pode funcionar. Teste com um amigo para confirmar.",
   },
+];
+
+let friends: Friend[] = [
+  { id: "f1", name: "Bia", mayWatchMe: true, letsMeWatch: true },
+  { id: "f2", name: "Teco", mayWatchMe: false, letsMeWatch: true },
 ];
 
 const ROOM_OPENING_MS = 6000;
@@ -77,6 +82,15 @@ export const demo: Backend = {
     shareStartedAt = Date.now();
   },
 
+  async switchShare(_source, { enabled }) {
+    await wait(200);
+    sound = enabled ? "on" : "off";
+  },
+
+  async changeSound({ enabled }) {
+    sound = enabled ? "on" : "off";
+  },
+
   async stopShare() {},
 
   async stats() {
@@ -90,7 +104,23 @@ export const demo: Backend = {
     };
   },
 
-  async answerRequest() {},
+  async answerRequest(_id, decision) {
+    if (decision === "always") {
+      friends = [...friends, { id: "f3", name: "Nando", mayWatchMe: true, letsMeWatch: false }];
+    }
+  },
+
+  async friends() {
+    return friends;
+  },
+
+  async forgetHost(id) {
+    friends = friends.map((friend) => (friend.id === id ? { ...friend, letsMeWatch: false } : friend));
+  },
+
+  async stopLettingWatch(id) {
+    friends = friends.map((friend) => (friend.id === id ? { ...friend, mayWatchMe: false } : friend));
+  },
 
   async joinRoom() {
     await wait(600);
@@ -108,7 +138,20 @@ export const demo: Backend = {
     }
   },
 
+  async checkUpdate() {
+    return "9.9.9";
+  },
+
+  async installUpdate(onProgress) {
+    for (let percent = 0; percent <= 100; percent += 4) {
+      await wait(80);
+      onProgress(percent);
+    }
+    await wait(800);
+    throw "Esta é uma demonstração: nada foi atualizado.";
+  },
+
   listen(events) {
-    setTimeout(() => events.joinRequested({ id: "1", name: "Nando" }), 4000);
+    setTimeout(() => events.joinRequested({ id: "1", name: "Nando", canBeKept: true }), 4000);
   },
 };

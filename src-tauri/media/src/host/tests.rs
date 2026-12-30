@@ -1,14 +1,15 @@
 use super::Host;
 use crate::{
-    MediaEvent, Player, Quality, best_decoder, best_encoder,
+    MediaEvent, PeerState, Player, Quality, best_decoder, best_encoder,
     codecs::to_rgb,
     stun::{SERVERS, public_address},
 };
 use gst::prelude::*;
 use std::{
+    net::SocketAddr,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -26,7 +27,7 @@ const FRAME_TIME: Duration = Duration::from_millis(16);
 fn start_host(source: &str) -> (Host, UnboundedReceiver<MediaEvent>) {
     gst::init().unwrap();
     let (events_tx, events) = unbounded_channel();
-    let host = Host::start(source, Quality::MAX, true, events_tx).unwrap();
+    let host = Host::start(source, Quality::MAX, events_tx).unwrap();
     (host, events)
 }
 
@@ -353,4 +354,158 @@ async fn video_survives_a_broken_sound_output() {
     while let Ok(event) = player_events.try_recv() {
         assert!(!matches!(event, MediaEvent::Ended(_)), "{event:?}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn source_changes_without_dropping_the_viewer() {
+    let (host, mut video_events) = start_host(BALL);
+    let (events, mut player_events) = unbounded_channel();
+    let player = Player::new(silent_sink(), silent_sink(), events).unwrap();
+    negotiate(&host, 1, &player).await;
+    sleep(Duration::from_secs(3)).await;
+
+    for source in [
+        "videotestsrc is-live=true ! video/x-raw,format=BGRx,width=800,height=1200,framerate=30/1",
+        BALL,
+    ] {
+        let source = source.to_owned();
+        let started = std::time::Instant::now();
+        tokio::task::block_in_place(|| host.switch_source(&source)).unwrap();
+        println!("troca em {:.0?}", started.elapsed());
+        sleep(Duration::from_secs(1)).await;
+        let before = player.frames().load(Ordering::Relaxed);
+        sleep(Duration::from_secs(1)).await;
+        let received = player.frames().load(Ordering::Relaxed) - before;
+        assert!(received > 40, "{received}");
+    }
+    assert_still_streaming(&mut video_events);
+    while let Ok(event) = player_events.try_recv() {
+        assert!(!matches!(event, MediaEvent::Ended(_)), "{event:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_connection_reuses_the_open_video() {
+    let (host, _video_events) = start_host(BALL);
+    let (events, mut player_events) = unbounded_channel();
+    let player = Player::new(silent_sink(), silent_sink(), events).unwrap();
+    negotiate(&host, 1, &player).await;
+    sleep(Duration::from_secs(2)).await;
+
+    for id in [2, 3] {
+        host.remove(id - 1);
+        tokio::task::block_in_place(|| player.start_new_connection()).unwrap();
+        negotiate(&host, id, &player).await;
+        sleep(Duration::from_secs(2)).await;
+        let before = player.frames().load(Ordering::Relaxed);
+        sleep(Duration::from_secs(1)).await;
+        let received = player.frames().load(Ordering::Relaxed) - before;
+        assert!(received > 50, "{received}");
+        assert_eq!(player.connection_id(), id - 1);
+    }
+    while let Ok(event) = player_events.try_recv() {
+        assert!(!matches!(event, MediaEvent::Ended(_)), "{event:?}");
+    }
+}
+
+struct Cable {
+    is_cut: Arc<AtomicBool>,
+    address: SocketAddr,
+}
+
+impl Cable {
+    async fn to(host: SocketAddr) -> Self {
+        let socket = UdpSocket::bind((host.ip(), 0)).await.unwrap();
+        let address = socket.local_addr().unwrap();
+        let is_cut = Arc::new(AtomicBool::new(false));
+        let cut = is_cut.clone();
+        tokio::spawn(async move {
+            let mut packet = [0; 2048];
+            let mut viewer = None;
+            while let Ok((size, from)) = socket.recv_from(&mut packet).await {
+                let is_from_host = from.port() == host.port();
+                if !is_from_host {
+                    viewer = Some(from);
+                }
+                let to = if is_from_host { viewer } else { Some(host) };
+                if let Some(to) = to.filter(|_| !cut.load(Ordering::Relaxed)) {
+                    let _ = socket.send_to(&packet[..size], to).await;
+                }
+            }
+        });
+        Self { is_cut, address }
+    }
+}
+
+fn udp_candidate(sdp: &str) -> SocketAddr {
+    let candidate = sdp
+        .lines()
+        .find(|line| line.starts_with("a=candidate") && line.contains("UDP") && line.contains('.'))
+        .unwrap();
+    let fields: Vec<&str> = candidate.split(' ').collect();
+    format!("{}:{}", fields[4], fields[5]).parse().unwrap()
+}
+
+fn without_candidates(sdp: &str) -> String {
+    let lines = sdp.lines().filter(|line| !line.starts_with("a=candidate"));
+    lines.map(|line| format!("{line}\r\n")).collect()
+}
+
+fn only_through(sdp: &str, cable: &Cable) -> String {
+    let candidate = format!(
+        "a=candidate:1 1 UDP 2015363327 {} {} typ host\r\na=end-of-candidates\r\n",
+        cable.address.ip(),
+        cable.address.port()
+    );
+    without_candidates(sdp).replacen("a=ice-ufrag", &format!("{candidate}a=ice-ufrag"), 1)
+}
+
+async fn time_until(events: &mut UnboundedReceiver<MediaEvent>, wanted: PeerState) -> Duration {
+    let started = std::time::Instant::now();
+    while let Ok(Some(event)) = timeout(Duration::from_secs(35), events.recv()).await {
+        println!("{:.1?}: {event:?}", started.elapsed());
+        if matches!(event, MediaEvent::Peer { state, .. } if state == wanted) {
+            return started.elapsed();
+        }
+    }
+    panic!("não chegou a {wanted:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_still_screen_is_not_mistaken_for_a_cut_cable() {
+    let (host, _events) = start_host(
+        "videotestsrc is-live=true num-buffers=90 ! video/x-raw,format=NV12,width=640,height=360 \
+         ! identity eos-after=9999",
+    );
+    let (player, _) = connect_counter(&host, 1).await;
+    for _ in 0..30 {
+        sleep(Duration::from_millis(250)).await;
+        let silence = player.network_silence();
+        assert!(silence < Duration::from_secs(1), "{silence:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn both_sides_notice_a_cut_cable() {
+    let (host, mut host_events) = start_host(BALL);
+    let (events, mut player_events) = unbounded_channel();
+    let player = Player::new(silent_sink(), silent_sink(), events).unwrap();
+    let offer = host.offer(1, true).await.unwrap();
+    let cable = Cable::to(udp_candidate(&offer)).await;
+    let answer = player.answer(&only_through(&offer, &cable)).await.unwrap();
+    host.answer(1, &without_candidates(&answer)).await.unwrap();
+    time_until(&mut player_events, PeerState::Connected).await;
+    time_until(&mut host_events, PeerState::Connected).await;
+    sleep(Duration::from_secs(2)).await;
+
+    cable.is_cut.store(true, Ordering::Relaxed);
+    println!("cabo cortado");
+    host.remove_gone_viewers();
+    assert!(player.network_silence() < Duration::from_millis(500));
+    sleep(Duration::from_secs(5)).await;
+    assert!(player.network_silence() > Duration::from_secs(4));
+    assert_eq!(host.viewer_count(), 1);
+    sleep(Duration::from_secs(17)).await;
+    host.remove_gone_viewers();
+    assert_eq!(host.viewer_count(), 0);
 }

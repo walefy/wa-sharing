@@ -1,10 +1,11 @@
 import { backend } from "./backend";
 import { escapeHtml, when } from "./html";
-import { state, type View } from "./state";
+import { isOnAir, state, type View } from "./state";
 import { diagnosis } from "./views/diagnosis";
-import { live } from "./views/live";
+import { live, livePanels } from "./views/live";
 import { navigation } from "./views/navigation";
 import { preview, sourcePicker } from "./views/source-picker";
+import { updateOffer, updating } from "./views/update";
 import { watch } from "./views/watch";
 
 const NOTICE_DURATION_MS = 4000;
@@ -12,16 +13,18 @@ const NOTICE_DURATION_MS = 4000;
 export const app = document.querySelector<HTMLDivElement>("#app")!;
 
 const views: Record<View, () => string> = {
-  share: () => (state.isLive ? live() : sourcePicker()),
+  share: () => (isOnAir() ? live() : sourcePicker()),
   watch,
   check: diagnosis,
 };
 
 export function render() {
   const restoreFocus = rememberFocus();
+  const { isInstalling } = state.update;
   app.innerHTML = `
     ${navigation()}
-    <main class="${state.view}">${views[state.view]()}</main>
+    ${when(!isInstalling, updateOffer())}
+    <main class="${isInstalling ? "watch" : state.view}">${isInstalling ? updating() : views[state.view]()}</main>
     ${when(backend.isDemo, '<div class="demo">Demonstração: os dados não são reais</div>')}
     <div class="notice" role="status">${escapeHtml(state.notice)}</div>`;
   restoreFocus();
@@ -29,6 +32,15 @@ export function render() {
 
 export function renderIfViewing(view: View) {
   if (state.view === view) render();
+}
+
+export function refreshLive() {
+  for (const [id, content] of Object.entries(livePanels)) {
+    const panel = app.querySelector(`#${id}`);
+    const next = document.createElement("div");
+    next.innerHTML = content();
+    if (panel && panel.innerHTML !== next.innerHTML) panel.innerHTML = next.innerHTML;
+  }
 }
 
 export function showThumbnail(sourceId: string) {

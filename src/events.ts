@@ -2,17 +2,23 @@ import { setAccent } from "./accents";
 import {
   answerRequest,
   changeVolume,
+  chooseAnotherSource,
   copyText,
-  joinRoom,
+  joinWithCode,
+  keepSource,
   leaveRoom,
   runChecks,
+  soundChanged,
   startShare,
   stopShare,
+  switchShare,
 } from "./actions";
 import type { Quality, SourceKind } from "./backend";
+import { forgetHost, stopLettingWatch, watchFriend } from "./friends";
 import { app, render } from "./render";
 import { ALL_PROGRAMS } from "./sound";
 import { state, type View } from "./state";
+import { installUpdate, postponeUpdate } from "./update";
 import { reportText } from "./views/diagnosis";
 
 type Handler = (value: string) => void;
@@ -20,6 +26,11 @@ type Handler = (value: string) => void;
 const buttonsById: Record<string, () => void> = {
   start: startShare,
   stop: stopShare,
+  "choose-another": chooseAnotherSource,
+  "keep-source": keepSource,
+  switch: switchShare,
+  "install-update": installUpdate,
+  "postpone-update": postponeUpdate,
   leave: leaveRoom,
   "copy-code": () => copyText(state.stats?.code ?? "", "Código copiado"),
   "copy-report": () => copyText(reportText(), "Relatório copiado"),
@@ -27,14 +38,18 @@ const buttonsById: Record<string, () => void> = {
 };
 
 const buttonsByData: Record<string, Handler> = {
-  accept: (id) => answerRequest(id, true),
-  refuse: (id) => answerRequest(id, false),
+  accept: (id) => answerRequest(id, "once"),
+  acceptAlways: (id) => answerRequest(id, "always"),
+  refuse: (id) => answerRequest(id, "refuse"),
+  watchFriend,
+  forgetHost,
+  stopLettingWatch,
   view: changing((view) => (state.view = view as View)),
   accent: changing(setAccent),
   source: changing((id) => (state.selectedId = id)),
   height: changing((height) => (state.quality.height = Number(height) as Quality["height"])),
   fps: changing((fps) => (state.quality.fps = Number(fps) as Quality["fps"])),
-  sound: changing((value) => (state.sound.isOn = value === "on")),
+  sound: changingSound((value) => (state.sound.isOn = value === "on")),
   kind: changing((kind) => {
     state.sourceKind = kind as SourceKind;
     state.sound.option = kind === "screen" ? ALL_PROGRAMS : "";
@@ -44,13 +59,23 @@ const buttonsByData: Record<string, Handler> = {
 
 const inputsById: Record<string, Handler> = {
   volume: changeVolume,
-  "sound-program": changing((option) => (state.sound.option = option)),
+  "sound-program": changingSound((option) => (state.sound.option = option)),
   code: (code) => (state.joinCode = code),
-  name: (name) => {
-    state.name = name;
-    localStorage.setItem("name", name);
-  },
+  name: changeName,
+  "host-name": changeName,
 };
+
+function changeName(name: string) {
+  state.name = name;
+  localStorage.setItem("name", name);
+}
+
+function changingSound(change: Handler): Handler {
+  return (value) => {
+    changing(change)(value);
+    soundChanged();
+  };
+}
 
 function changing(change: Handler): Handler {
   return (value) => {
@@ -75,7 +100,7 @@ function handleInput(event: Event) {
 
 function handleSubmit(event: SubmitEvent) {
   event.preventDefault();
-  joinRoom();
+  joinWithCode();
 }
 
 export function listenToUser() {

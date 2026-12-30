@@ -9,6 +9,7 @@ mod viewer;
 use crate::{Events, Quality, best_encoder, bus, webrtc};
 use anyhow::{Context, Result, anyhow};
 use bitrate::Bitrate;
+use capture::Switcher;
 use gst::prelude::*;
 use gst_webrtc::WebRTCSDPType;
 use sound::Sound;
@@ -27,7 +28,8 @@ pub struct Host {
     tee: gst::Element,
     viewers: Mutex<HashMap<u64, Viewer>>,
     bitrate: Bitrate,
-    sound: Option<Sound>,
+    sound: Sound,
+    switcher: Switcher,
     frames: Arc<AtomicU64>,
     bytes: Arc<AtomicU64>,
     last_sample: Mutex<Sample>,
@@ -41,15 +43,16 @@ struct Sample {
 }
 
 impl Host {
-    pub fn start(source: &str, quality: Quality, has_sound: bool, events: Events) -> Result<Self> {
-        let pipeline = encoding_pipeline(quality, has_sound)?;
+    pub fn start(source: &str, quality: Quality, events: Events) -> Result<Self> {
+        let pipeline = encoding_pipeline(quality)?;
         pipeline.use_clock(Some(&gst::SystemClock::obtain()));
         capture::renegotiate_memory_on_resize(&pipeline)?;
         let capture = capture::attach(&pipeline, source)?;
         let encoder = pipeline.by_name("encoder").context("encoder")?;
         let host = Self {
             bitrate: Bitrate::new(encoder, quality),
-            sound: Sound::of(&pipeline),
+            sound: Sound::of(&pipeline).context("som")?,
+            switcher: Switcher::default(),
             tee: pipeline.by_name("out").context("tee")?,
             pipeline,
             viewers: Mutex::default(),
@@ -63,17 +66,13 @@ impl Host {
             events: events.clone(),
         };
         host.count_output()?;
-        let sound_failures = host
-            .sound
-            .as_ref()
-            .map(|sound| sound.failures.clone())
-            .unwrap_or_default();
         capture::Supervisor::spawn(
             &host.pipeline,
             capture,
             source,
+            host.switcher.clone(),
             host.frames.clone(),
-            sound_failures,
+            host.sound.failures.clone(),
             events,
         );
         host.pipeline
@@ -83,13 +82,15 @@ impl Host {
     }
 
     pub fn set_sound_inputs(&self, sources: &[String]) {
-        if let Some(sound) = &self.sound {
-            sound.set_inputs(sources);
-        }
+        self.sound.set_inputs(sources);
+    }
+
+    pub fn switch_source(&self, source: &str) -> Result<()> {
+        self.switcher.switch(&self.pipeline, source)
     }
 
     pub fn is_capturing_sound(&self) -> bool {
-        self.sound.as_ref().is_some_and(Sound::is_capturing)
+        self.sound.is_capturing()
     }
 
     fn count_output(&self) -> Result<()> {
@@ -120,11 +121,10 @@ impl Host {
     }
 
     pub async fn offer(&self, id: u64, hears_sound: bool) -> Result<String> {
-        let sound = self.sound.as_ref().filter(|_| hears_sound);
         let (viewer, negotiation) = Viewer::add(
             &self.pipeline,
             &self.tee,
-            sound.map(|sound| &sound.tee),
+            hears_sound.then_some(&self.sound.tee),
             id,
             &self.bitrate,
             self.events.clone(),
@@ -165,6 +165,16 @@ impl Host {
             .is_some_and(Viewer::is_connected)
     }
 
+    pub fn remove_gone_viewers(&self) {
+        let viewers = self.viewers.lock().unwrap();
+        let gone = viewers.iter().filter(|(_, viewer)| viewer.is_gone());
+        let gone: Vec<u64> = gone.map(|(id, _)| *id).collect();
+        drop(viewers);
+        for id in gone {
+            self.remove(id);
+        }
+    }
+
     pub fn request_keyframe(&self) {
         if let Some(input) = self.tee.static_pad("sink") {
             let request = gst_video::UpstreamForceKeyUnitEvent::builder()
@@ -193,20 +203,18 @@ impl Drop for Host {
     }
 }
 
-fn encoding_pipeline(quality: Quality, has_sound: bool) -> Result<gst::Pipeline> {
+fn encoding_pipeline(quality: Quality) -> Result<gst::Pipeline> {
     let encoder = best_encoder().context("Nenhum codificador de vídeo funcionou neste PC.")?;
-    let mut description = format!(
+    let description = format!(
         "videorate name=rate skip-to-first=true ! video/x-raw(ANY),framerate={}/1 \
          ! {} \
          ! h264parse config-interval=-1 \
          ! video/x-h264,stream-format=byte-stream,alignment=au \
-         ! tee name=out allow-not-linked=true",
+         ! tee name=out allow-not-linked=true {}",
         quality.fps,
-        encoder.encoder_pipeline(quality)
+        encoder.encoder_pipeline(quality),
+        sound::description()
     );
-    if has_sound {
-        description = format!("{description} {}", sound::description());
-    }
     gst::parse::launch(&description)?
         .downcast()
         .map_err(|_| anyhow!("pipeline inválida"))

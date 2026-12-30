@@ -1,3 +1,5 @@
+#[cfg(any(windows, test))]
+mod call_process;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(windows)]
@@ -9,7 +11,7 @@ pub use linux::{can_isolate_programs, inputs, programs};
 pub use windows::{can_isolate_programs, inputs, programs};
 
 use std::{sync::Weak, time::Duration};
-use tokio::{task::spawn_blocking, time::sleep};
+use tokio::{sync::watch, task::spawn_blocking, time::timeout};
 use wa_media::Host;
 
 const REFRESH_INTERVAL: Duration = Duration::from_millis(1500);
@@ -27,20 +29,32 @@ pub struct Programs {
     names: Vec<String>,
 }
 
-pub async fn follow(host: Weak<Host>, source: String, choice: Choice) {
+#[derive(Clone)]
+pub struct Target {
+    pub source: String,
+    pub choice: Choice,
+}
+
+pub async fn follow(host: Weak<Host>, mut target: watch::Receiver<Target>) {
     loop {
-        let (source, choice) = (source.clone(), choice.clone());
+        let wanted = target.borrow_and_update().clone();
         let host = host.clone();
-        let refreshed = spawn_blocking(move || refresh(&host, &source, &choice)).await;
+        let refreshed = spawn_blocking(move || refresh(&host, &wanted)).await;
         if !matches!(refreshed, Ok(true)) {
             return;
         }
-        sleep(REFRESH_INTERVAL).await;
+        if let Ok(Err(_)) = timeout(REFRESH_INTERVAL, target.changed()).await {
+            return;
+        }
     }
 }
 
-fn refresh(host: &Weak<Host>, source: &str, choice: &Choice) -> bool {
-    let wanted = inputs(source, choice.program.as_deref());
+fn refresh(host: &Weak<Host>, Target { source, choice }: &Target) -> bool {
+    let wanted = if choice.enabled {
+        inputs(source, choice.program.as_deref())
+    } else {
+        vec![]
+    };
     let Some(host) = host.upgrade() else {
         return false;
     };

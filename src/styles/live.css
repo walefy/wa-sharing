@@ -34,6 +34,10 @@ dd {
   overflow-wrap: anywhere;
   user-select: all;
 }
+.room {
+  display: grid;
+  gap: 20px;
+}
 .request {
   padding: 16px;
   background: var(--raised);

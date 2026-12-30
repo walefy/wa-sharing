@@ -1,5 +1,5 @@
 use super::{bitrate::Bitrate, track::Track};
-use crate::{Events, PeerState, webrtc};
+use crate::{Events, PeerState, arrivals::Arrivals, webrtc};
 use anyhow::{Context, Result};
 use gst::prelude::*;
 use gst_webrtc::{WebRTCRTPTransceiver, WebRTCRTPTransceiverDirection};
@@ -14,9 +14,11 @@ use tokio::{sync::mpsc, time::timeout};
 
 const VIDEO_TRACK: i32 = 0;
 const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(5);
+const SILENCE_LIMIT: Duration = Duration::from_secs(20);
 
 pub struct Viewer {
     pub webrtc: gst::Element,
+    arrivals: Arrivals,
     bin: gst::Bin,
     tracks: Vec<Track>,
 }
@@ -38,6 +40,7 @@ impl Viewer {
         events: Events,
     ) -> Result<(Self, Negotiation)> {
         let webrtc = webrtc::new_element(id, events)?;
+        let arrivals = Arrivals::watch(&webrtc);
         let bin = gst::Bin::new();
         bin.add(&webrtc)?;
         let mut tracks = vec![Track::video(video, &bin, &webrtc)?];
@@ -62,6 +65,7 @@ impl Viewer {
         pipeline.add(&bin)?;
         let viewer = Self {
             webrtc: webrtc.clone(),
+            arrivals,
             bin: bin.clone(),
             tracks: tracks.clone(),
         };
@@ -76,6 +80,10 @@ impl Viewer {
 
     pub fn is_connected(&self) -> bool {
         webrtc::connection_state(&self.webrtc) == PeerState::Connected
+    }
+
+    pub fn is_gone(&self) -> bool {
+        self.is_connected() && self.arrivals.silence() > SILENCE_LIMIT
     }
 
     pub fn remove(self, pipeline: &gst::Pipeline) {

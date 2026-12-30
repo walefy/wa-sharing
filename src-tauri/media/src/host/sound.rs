@@ -33,7 +33,7 @@ pub fn description() -> String {
          ! audiomixer name={MIXER} latency=20000000 output-buffer-duration=10000000 \
            ignore-inactive-pads=true \
          ! {FORMAT} ! audioconvert ! audio/x-raw,format=S16LE \
-         ! opusenc bitrate=128000 frame-size=10 \
+         ! opusenc bitrate=128000 bitrate-type=constrained-vbr frame-size=10 \
          ! tee name={OUTPUT} allow-not-linked=true"
     )
 }

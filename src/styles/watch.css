@@ -1,9 +1,12 @@
 .join {
   max-width: 680px;
-  padding: 18vh 32px 32px 64px;
+  padding: 12vh 32px 32px 64px;
 }
 .join h1 {
   font-size: 42px;
+}
+.join h2 {
+  margin-top: 32px;
 }
 .join p {
   margin: 12px 0 32px;

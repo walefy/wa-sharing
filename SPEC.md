@@ -17,6 +17,7 @@ Metas, a medir (não são garantias):
 2. O amigo cola o código. Quem transmite aceita ou recusa a entrada.
 3. Relays públicos do Nostr repassam somente os dados de conexão (sinalização), cifrados com uma chave derivada do código da sala.
 4. O vídeo vai direto entre os PCs por WebRTC, criptografado. **Nunca passa pelos relays.**
+5. Quem foi aceito com "Aceitar sempre" entra nas próximas transmissões sem código e sem pedido.
 
 ## Tecnologias
 
@@ -43,6 +44,35 @@ O vídeo é codificado uma vez e enviado a todos. A sinalização fica isolada (
 - Janela redimensionada: ajustar sem derrubar. Janela fechada: encerrar.
 - Jogo em tela cheia exclusiva pode falhar; orientar a usar janela sem bordas ou a tela toda.
 - No Wayland, quem mostra o seletor é o sistema.
+
+### Trocar sem parar
+
+- "Trocar janela ou tela" muda a captura durante a transmissão. A sala, o código e quem assiste continuam.
+- O som pode ser ligado, desligado ou trocado de programa ao vivo. Por isso a faixa de som existe sempre, mesmo em silêncio.
+- No Linux, o seletor do sistema abre de novo a cada troca de janela.
+
+### Reconexão
+
+- Quando nada chega da rede por 4 s, quem assiste tenta voltar por até 1 minuto, na mesma janela de vídeo e sem pedir entrada de novo.
+- Quem transmite libera o lugar de quem ficou 20 s sem dar sinal.
+- Só volta sozinho quem prova, com a chave do próprio app, ser a mesma pessoa aceita antes. Sair por vontade própria encerra esse direito, exceto para amigos.
+- Funciona quando os dois usam uma versão com este recurso. Com uma versão antiga, a transmissão termina como antes.
+
+### Amigos
+
+- Cada app cria uma identidade: um par de chaves que nunca aparece para os relays.
+- "Aceitar sempre" salva a pessoa. Do outro lado, quem transmite aparece em "Seus amigos", com o botão "Assistir". A permissão vale em um sentido só.
+- Cada amizade tem uma sala própria, com endereço e chave derivados das duas identidades e do dia. Só os dois conseguem calculá-los.
+- Convite, oferta e resposta são assinados. Copiar o nome ou o código de alguém não basta para entrar como amigo.
+- Cada lado pode remover o outro. Uma transmissão em andamento não é cortada.
+
+### Atualização
+
+- Ao abrir e a cada 6 horas, o app consulta a última release no GitHub. O pedido não leva dados do usuário.
+- Nada é baixado sem o clique em "Atualizar", e a oferta não aparece durante uma transmissão.
+- O arquivo é conferido pelo SHA-256 da release e testado com `--self-check` neste PC antes da troca. Se algo falhar, o app continua na versão atual.
+- No Windows, os arquivos do usuário na mesma pasta são mantidos. A versão antiga é apagada na abertura seguinte.
+- A conferência depende da conta do GitHub: não há assinatura separada.
 
 ### Áudio
 
@@ -79,7 +109,7 @@ Roda ao abrir, sem travar a interface, e pelo botão "Rodar diagnóstico".
 
 - Windows: `.zip` portable, sem instalação nem admin, com o GStreamer incluído.
 - Linux: AppImage.
-- Configurações na pasta do app. No AppImage, que é somente leitura, ao lado do arquivo.
+- A identidade e os amigos ficam na pasta de configurações do usuário (`app.washaring.desktop/contacts.json`), e não na do app: quem repassasse a pasta entregaria a própria identidade.
 - Instalador é opcional e fica para o final.
 - Os dois pacotes são gerados no GitHub Actions a cada tag `v*` e publicados como release.
 - O AppImage usa como base o Ubuntu 24.04: precisa de uma distribuição com glibc 2.39 ou mais nova.
@@ -107,6 +137,7 @@ Roda ao abrir, sem travar a interface, e pelo botão "Rodar diagnóstico".
 - **Upload:** 8 a 12 Mbps por espectador em 1080p60, com ajuste automático entre 1 e 10 Mbps. Como há um só encoder, a taxa segue o espectador com a pior conexão.
 - **Relays públicos:** mantidos por terceiros, sem garantia. O app usa 6 ao mesmo tempo e basta 1 em comum. Eles veem os IPs de quem conecta e os horários, mas não o conteúdo nem o código.
 - **Código da sala:** quem tem o código participa do mesmo canal cifrado. Ele só deve ser enviado a quem vai assistir.
+- **Identidade:** quem copiar o arquivo `contacts.json` se passa pelo dono e entra nas salas dos amigos dele.
 - **Privacidade:** participantes podem descobrir o IP uns dos outros.
 - **Windows:** captura e encoder precisam ser testados em um PC com Windows.
 - **SmartScreen e firewall:** podem mostrar avisos, porque o app não é assinado.
@@ -129,6 +160,9 @@ Testado no Linux (Pop!_OS, Wayland, GPU AMD):
 - player nativo com decodificação na GPU
 - som de um programa escolhido, do PipeWire até quem assiste, e silêncio quando o programa fecha
 - som e vídeo com cerca de 10 ms de diferença e 0,12 s de atraso em redes simuladas, inclusive com 2% de perda. A saída de som real acrescenta cerca de 60 ms aos dois
+- dois apps completos pelos relays reais: "Aceitar sempre", troca ao vivo sem derrubar quem assiste, volta cerca de 2 s depois que o app de quem transmitia, congelado por 9 s, respondeu de novo, e entrada na sala seguinte só com "Assistir"
+- troca de captura em cerca de 0,15 s
+- atualização completa: uma cópia marcada como 0.1.4 baixou a 0.1.5 publicada, trocou o arquivo e reabriu
 - diagnóstico, menos os itens abaixo
 
 Escrito, mas ainda não testado:
@@ -136,6 +170,9 @@ Escrito, mas ainda não testado:
 - ajuste automático da taxa entre dois PCs reais. Na v0.1.1, Windows para Linux em redes diferentes conectou, mas com atraso enorme. Em redes simuladas com 8 Mbps de envio, ou com 2% de perda, a v0.1.1 trava e a nova fica perto de 0,12 s de atraso
 - placa de vídeo no Windows: em um PC com RTX 4060, até a v0.1.2 o app caía no x264, porque passava ao NVENC uma opção inexistente. Corrigido, falta confirmar nesse PC
 - miniaturas no seletor em um PC com Windows. No Wine, com janelas de teste, as cores e a posição saíram certas, inclusive com a janela atrás de outra
+- atualização no Windows: a verificação do pacote no GitHub Actions troca os arquivos com o app em uso
+- troca de janela ao vivo e reconexão no Windows, e reconexão entre dois PCs em redes diferentes
+- exclusão do Discord no Windows: até a 0.1.5 o app podia excluir um processo auxiliar no lugar do principal, e a voz da call vazava. Corrigido, falta confirmar em um PC com Windows
 - som no Windows: captura por programa, exclusão do Discord e reprodução
 - som entre dois PCs reais e durante uma call
 - captura de uma janela real mudando de tamanho, depois da correção (a falha foi reproduzida e corrigida em teste automático)

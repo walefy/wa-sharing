@@ -1,15 +1,20 @@
 use crate::{
     capture::Capture,
-    signaling::{JoinRequest, Room},
+    signaling::{Decision, JoinRequest, Room},
     sound,
     state::{App, Reply, failure, notify_ui},
 };
 use std::{
+    mem::replace,
     sync::{Arc, Weak},
     time::Duration,
 };
 use tauri::{AppHandle, Manager, State, async_runtime::spawn};
-use tokio::{sync::mpsc, task::spawn_blocking, time::sleep};
+use tokio::{
+    sync::{mpsc, watch},
+    task::spawn_blocking,
+    time::sleep,
+};
 use wa_media::{Host, MediaEvent, PeerState, Quality};
 
 const RECONNECT_TIME: Duration = Duration::from_secs(8);
@@ -19,7 +24,7 @@ pub struct Share {
     host: Arc<Host>,
     room: Room,
     capture: Capture,
-    has_sound: bool,
+    sound: watch::Sender<sound::Target>,
 }
 
 #[derive(serde::Serialize)]
@@ -47,6 +52,7 @@ pub async fn start_share(
     source: String,
     quality: Quality,
     sound: sound::Choice,
+    name: String,
 ) -> Reply<()> {
     let mut current = state.share.lock().await;
     if current.is_some() {
@@ -57,8 +63,7 @@ pub async fn start_share(
 
     let (events_tx, events) = mpsc::unbounded_channel();
     let description = capture.description.clone();
-    let has_sound = sound.enabled;
-    let started = spawn_blocking(move || Host::start(&description, quality, has_sound, events_tx))
+    let started = spawn_blocking(move || Host::start(&description, quality, events_tx))
         .await
         .map_err(failure)?;
     let host = match started {
@@ -70,7 +75,7 @@ pub async fn start_share(
     };
 
     let (requests_tx, requests) = mpsc::unbounded_channel();
-    let room = match Room::open(host.clone(), requests_tx) {
+    let room = match Room::open(host.clone(), state.contacts.clone(), &name, requests_tx) {
         Ok(room) => room,
         Err(error) => {
             let _ = spawn_blocking(move || drop(host)).await;
@@ -80,19 +85,54 @@ pub async fn start_share(
     };
 
     let id = state.next_id();
-    state.viewer_names.lock().unwrap().clear();
     spawn(announce_requests(app.clone(), requests));
     spawn(follow_host(app.clone(), id, Arc::downgrade(&host), events));
-    if has_sound {
-        spawn(sound::follow(Arc::downgrade(&host), source, sound));
-    }
+    let (sound, sound_target) = watch::channel(sound::Target {
+        source,
+        choice: sound,
+    });
+    spawn(sound::follow(Arc::downgrade(&host), sound_target));
     *current = Some(Share {
         id,
         host,
         room,
         capture,
-        has_sound,
+        sound,
     });
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn switch_share(
+    state: State<'_, App>,
+    source: String,
+    sound: sound::Choice,
+) -> Reply<()> {
+    let capture = Capture::open(&source).await.map_err(failure)?;
+    let mut current = state.share.lock().await;
+    let Some(share) = current.as_mut() else {
+        capture.close().await;
+        return Err("A transmissão terminou.".into());
+    };
+    let host = share.host.clone();
+    let description = capture.description.clone();
+    let switched = spawn_blocking(move || host.switch_source(&description))
+        .await
+        .map_err(failure)?;
+    let previous = replace(&mut share.capture, capture);
+    previous.close().await;
+    share.sound.send_replace(sound::Target {
+        source,
+        choice: sound,
+    });
+    switched.map_err(failure)
+}
+
+#[tauri::command]
+pub async fn change_sound(state: State<'_, App>, sound: sound::Choice) -> Reply<()> {
+    let current = state.share.lock().await;
+    let share = current.as_ref().ok_or("A transmissão terminou.")?;
+    share.sound.send_modify(|target| target.choice = sound);
     Ok(())
 }
 
@@ -110,27 +150,23 @@ pub async fn share_stats(state: State<'_, App>) -> Reply<Stats> {
     let current = state.share.lock().await;
     let share = current.as_ref().ok_or("A transmissão terminou.")?;
     let (fps, mbps) = share.host.fps_and_mbps();
-    let viewers = state
-        .viewer_names
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|(id, _)| share.host.is_connected(**id))
-        .map(|(_, name)| name.clone())
-        .collect();
     Ok(Stats {
         code: share.room.code.clone(),
         ready: share.room.is_ready(),
         fps,
         mbps,
         sound: share.sound_status(),
-        viewers,
+        viewers: share.room.viewers(),
     })
 }
 
 impl Share {
+    pub fn revoke(&self, friend: &str) {
+        self.room.revoke(friend);
+    }
+
     fn sound_status(&self) -> SoundStatus {
-        if !self.has_sound {
+        if !self.sound.borrow().choice.enabled {
             SoundStatus::Off
         } else if self.host.is_capturing_sound() {
             SoundStatus::On
@@ -141,21 +177,25 @@ impl Share {
 }
 
 #[tauri::command]
-pub fn answer_request(state: State<App>, id: String, accept: bool) {
+pub fn answer_request(state: State<App>, id: String, decision: Decision) {
     let Ok(id) = id.parse::<u64>() else { return };
     let request = state.pending_requests.lock().unwrap().remove(&id);
-    if let Some(decision) = request {
-        let _ = decision.send(accept);
+    if let Some(answer) = request {
+        let _ = answer.send(decision);
     }
 }
 
 async fn announce_requests(app: AppHandle, mut requests: mpsc::UnboundedReceiver<JoinRequest>) {
     while let Some(request) = requests.recv().await {
-        let JoinRequest { id, name, decision } = request;
+        let JoinRequest {
+            id,
+            name,
+            can_be_kept,
+            decision,
+        } = request;
         let state = app.state::<App>();
-        state.viewer_names.lock().unwrap().insert(id, name.clone());
         state.pending_requests.lock().unwrap().insert(id, decision);
-        notify_ui(&app, "join-request", (id.to_string(), name));
+        notify_ui(&app, "join-request", (id.to_string(), name, can_be_kept));
     }
 }
 

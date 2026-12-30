@@ -1,3 +1,4 @@
+mod arrivals;
 mod bus;
 mod codecs;
 mod congestion;

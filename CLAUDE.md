@@ -18,6 +18,7 @@ App desktop P2P de compartilhamento de tela. Leia `SPEC.md` antes de mudar compo
 
 - `.github/workflows/build.yml`: uma tag `v*` gera Linux e Windows e publica a release. Rodar o workflow à mão gera os arquivos sem publicar.
 - Linux no próprio PC: `docker build -f packaging/linux/Dockerfile --output release .`
+- `WA Sharing --install-package <arquivo>`: troca o app pelo pacote indicado, como na atualização. A verificação do Windows usa este comando.
 - `WA Sharing --self-check`: confere os componentes, codifica e decodifica um vídeo curto. Os dois pacotes passam por ele antes da release.
 - Elemento novo do GStreamer entra também em `packaging/*/package.*` e em `diagnose/system.rs`.
 - Versões do Rust e do Node ficam em `.tool-versions` e se repetem no `Dockerfile` e no workflow.
@@ -29,14 +30,17 @@ Interface (`src/`):
 
 - `backend/`: contrato com o núcleo (`types.ts`), versão real (`native.ts`) e de demonstração no navegador (`demo.ts`)
 - `thumbnails.ts`: carrega as miniaturas uma a uma, sem atrasar a lista
+- `friends.ts`: amigos salvos; `update.ts`: atualização do app
 - `state.ts`: estado; `actions.ts`: o que muda o estado; `events.ts`: cliques e campos; `render.ts`: desenha a tela
 - `views/`: HTML de cada tela; `styles/`: visual de cada tela
 
 App (`src-tauri/src/`):
 
-- `share.rs` e `watch.rs`: comandos de transmitir e de assistir; `state.rs`: estado do app
+- `share.rs` e `watch.rs`: comandos de transmitir e de assistir; `watch/follow.rs`: percebe a queda e volta à sala; `state.rs`: estado do app
+- `identity.rs`: chaves e assinaturas; `contacts.rs`: amigos salvos; `friends.rs`: comandos dos amigos
+- `update/`: `release.rs` consulta e baixa; `linux.rs` e `windows.rs` trocam os arquivos; `swap.rs` desfaz a troca se algo falhar
 - `relay/`: canal cifrado pelos relays e código da sala
-- `signaling/`: lado de quem transmite (`room.rs`) e de quem assiste (`entry.rs`)
+- `signaling/`: lado de quem transmite (`room.rs`, `admission.rs`, `guests.rs`) e de quem assiste (`entry.rs`); `proof.rs`: assinaturas da entrada
 - `sound/`: de quais programas capturar o som, um arquivo por sistema
 - `diagnose/`: verificações; nunca inclui IPs nos resultados
 - `capture/` e `player_window/`: um arquivo por sistema; `capture/windows/thumbnail.rs`: miniaturas do seletor
@@ -45,6 +49,7 @@ Vídeo (`src-tauri/media/src/`), sem depender do Tauri:
 
 - `host.rs` e `host/`: captura, encoder e espectadores; `host/sound.rs`: mistura e codifica o som; `host/track.rs`: envia vídeo ou som a um espectador
 - `player.rs`: quem assiste; `player/sound.rs`: toca o som
+- `arrivals.rs`: há quanto tempo nada chega da rede
 - `codecs.rs`: escolha de encoder e decoder; `webrtc.rs`: negociação; `stun.rs`: endereço público; `congestion.rs`: cálculo da taxa; `host/bitrate.rs`: aplica a taxa no encoder
 
 ## Estilo
@@ -70,6 +75,9 @@ Vídeo (`src-tauri/media/src/`), sem depender do Tauri:
 - O vídeo é sempre a primeira faixa da oferta e o som a segunda: `accept_network_reports` e `send_only` contam com isso.
 - Som só vai para quem envia `hears_sound` ao pedir entrada. As versões até a 0.1.3 não recebem nem o vídeo se houver som na oferta.
 - Transmitir uma janela nunca pode cair no som do PC todo, nem uma captura de som cair no microfone.
+- Campo novo em `relay::Body` precisa de `#[serde(default)]`, e uma variante nova só pode ser enviada a quem mandou `guest`: as versões até a 0.1.5 ignoram o que não conhecem.
+- Quem tem identidade só entra com a resposta assinada. Sem isso, outra pessoa com o código tomaria o lugar de um amigo.
+- Nomes dos arquivos da release e o formato do `.zip` não podem mudar: as versões instaladas procuram por eles para se atualizar.
 - Codificar uma vez e enviar a todos; nunca um encoder por espectador.
 - Escapar com `esc()` todo texto externo (títulos de janelas, nomes, códigos) antes de pôr no HTML.
 - Dados de demonstração devem aparecer identificados na interface.
@@ -95,10 +103,17 @@ Cada item parece dispensável no código, mas removê-lo traz um defeito de volt
 - `request_only_missing_packets`: com `rtx-next-seqnum` ligado, uma pausa na captura é tratada como perda e o vídeo trava.
 - `show_late_frames`: por padrão, a saída de vídeo descarta quadros atrasados e a imagem congela.
 - `audiotestsrc wave=silence` na entrada do misturador: mantém o som fluindo quando nada toca. Sem ele, a oferta para o espectador fica esperando.
+- `main_call_process`: o Discord abre processos auxiliares com outros nomes. O principal é o que tem mais descendentes, e só a exclusão dele alcança o processo que toca a voz.
 - `node.dont-reconnect` e `node.dont-fallback`: sem eles, o PipeWire pode ligar a captura ao microfone quando o programa fecha.
 - `use-inband-fec` no `opusdec` fica desligado: acrescenta 120 ms de atraso ao vídeo e ao som.
 - `sound::Failures`: erro numa captura de som só a desliga. Fora dali, um erro na pipeline é tratado como falha do encoder.
 - `use_clock(SystemClock)`: sem isso, a placa de som passa a ditar o relógio do vídeo.
 - `thumbnail::of_window` pula janelas travadas: o `PrintWindow` espera a resposta da janela e ficaria preso junto com ela.
 - `is_single_color`: alguns programas entregam uma imagem toda preta, e o desenho genérico informa mais.
+- `Player::start_new_connection` troca só o `webrtcbin` e o decodificador. A saída de vídeo continua a mesma, e com ela a janela aberta.
+- `Arrivals`: o `webrtcbin` não avisa quando a rede cai. O silêncio serve de sinal porque o som é enviado sempre, mesmo mudo.
+- `from_hex` exige o tamanho exato: a `k256` entra em pânico com uma chave curta, e ela vem da rede.
+- `swap` move arquivo por arquivo: o Windows deixa renomear uma DLL em uso, mas não a pasta dela.
+- `update::start` muda a pasta de trabalho: dentro da pasta do AppImage antigo, ele não seria desmontado.
+- `refreshLive` atualiza só os números da tela ao vivo: redesenhar tudo fecharia a lista de programas.
 - `relay::Envelope`: o campo se chama `n` na rede. Mudar isso, o assunto ou a chave impede versões diferentes de se conectarem.

@@ -1,6 +1,6 @@
 import { backend } from "./backend";
 import { showThumbnail } from "./render";
-import { state } from "./state";
+import { isOnAir, state } from "./state";
 
 const imageUrls = new Map<string, string>();
 let latestRound = 0;
@@ -12,7 +12,7 @@ export async function loadThumbnails() {
   forgetClosedSources();
   for (const { id } of visibleKindFirst()) {
     const image = await backend.thumbnail(id).catch(() => null);
-    if (round !== latestRound || state.isStarting || state.isLive) return;
+    if (round !== latestRound || state.isStarting || isOnAir()) return;
     if (!image) continue;
     replaceImage(id, URL.createObjectURL(image));
     showThumbnail(id);
