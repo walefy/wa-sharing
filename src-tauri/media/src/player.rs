@@ -1,6 +1,7 @@
 use crate::{Events, MediaEvent, best_decoder, bus, codecs::to_rgb, webrtc};
 use anyhow::{Context, Result};
 use gst::prelude::*;
+use gst_webrtc::WebRTCRTPTransceiver;
 use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
@@ -21,6 +22,9 @@ impl Player {
         let pipeline = gst::Pipeline::new();
         let webrtc = webrtc::new_element(0, events.clone())?;
         pipeline.add(&webrtc)?;
+        recover_lost_packets(&webrtc);
+        request_only_missing_packets(&webrtc);
+        show_late_frames(&sink);
 
         let frames = count_frames(&sink)?;
         show_incoming_video(&pipeline, &webrtc, sink, decoder, events.clone());
@@ -45,6 +49,42 @@ impl Player {
 impl Drop for Player {
     fn drop(&mut self) {
         bus::shut_down(&self.pipeline);
+    }
+}
+
+fn recover_lost_packets(webrtc: &gst::Element) {
+    webrtc.connect("on-new-transceiver", false, |arguments| {
+        if let Ok(transceiver) = arguments[1].get::<WebRTCRTPTransceiver>() {
+            transceiver.set_property("do-nack", true);
+        }
+        None
+    });
+}
+
+fn request_only_missing_packets(webrtc: &gst::Element) {
+    let rtpbin = webrtc
+        .downcast_ref::<gst::Bin>()
+        .and_then(|webrtc| webrtc.by_name("rtpbin"));
+    if let Some(rtpbin) = rtpbin {
+        rtpbin.connect("new-jitterbuffer", false, |arguments| {
+            if let Ok(buffer) = arguments[1].get::<gst::Element>() {
+                buffer.set_property("rtx-next-seqnum", false);
+            }
+            None
+        });
+    }
+}
+
+fn show_late_frames(sink: &gst::Element) {
+    let mut outputs = vec![sink.clone()];
+    if let Some(bin) = sink.downcast_ref::<gst::Bin>() {
+        outputs.extend(bin.iterate_recurse().into_iter().flatten());
+    }
+    for output in outputs {
+        if output.has_property("max-lateness") {
+            output.set_property("max-lateness", -1i64);
+            output.set_property("qos", false);
+        }
     }
 }
 

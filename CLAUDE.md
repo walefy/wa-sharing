@@ -41,7 +41,7 @@ App (`src-tauri/src/`):
 Vídeo (`src-tauri/media/src/`), sem depender do Tauri:
 
 - `host.rs` e `host/`: captura, encoder e espectadores; `player.rs`: quem assiste
-- `codecs.rs`: escolha de encoder e decoder; `webrtc.rs`: negociação; `stun.rs`: endereço público
+- `codecs.rs`: escolha de encoder e decoder; `webrtc.rs`: negociação; `stun.rs`: endereço público; `congestion.rs`: cálculo da taxa; `host/bitrate.rs`: aplica a taxa no encoder
 
 ## Estilo
 
@@ -62,6 +62,7 @@ Vídeo (`src-tauri/media/src/`), sem depender do Tauri:
 - A versão da crate `gtk` precisa ser a mesma que o Tauri usa, senão o Cargo recua o Tauri para uma versão quebrada.
 - O vídeo nunca passa pelos relays, que servem só para sinalização.
 - STUN: o `webrtcbin` pergunta no formato antigo (RFC 3489), que `stun.cloudflare.com` ignora. Servidor novo em `stun.rs` só entra se passar em `every_server_answers`, e precisa ser definido antes da negociação. Sem ele, amigos em redes diferentes não conectam.
+- A taxa do vídeo se ajusta sozinha pelos relatórios de rede (TWCC). Voltar a uma taxa fixa faz o vídeo se acumular no roteador e atrasar vários segundos.
 - Codificar uma vez e enviar a todos; nunca um encoder por espectador.
 - Escapar com `esc()` todo texto externo (títulos de janelas, nomes, códigos) antes de pôr no HTML.
 - Dados de demonstração devem aparecer identificados na interface.
@@ -80,4 +81,9 @@ Cada item parece dispensável no código, mas removê-lo traz um defeito de volt
 - `player_window`: fechar só esconde a janela, que é destruída depois que o vídeo para. O vídeo só aparece quando chega o formato, porque antes disso o tamanho dele é zero.
 - `watch::shut_down` usa outra thread: parar a pipeline na principal trava o GTK.
 - `Host::offer` registra o espectador antes de esperar, para `remove` limpar tudo em caso de erro.
+- `accept_network_reports`: o `webrtcbin` de quem assiste omite a extensão na resposta, e sem ela os relatórios de rede não chegam.
+- `request-aux-sender`: é o único ponto em que os relatórios aparecem; o `rtpfunnel` os barra antes de chegarem ao payloader.
+- `drop_until_connected`: sem isso, quem entra recebe uns 3 s de vídeo acumulado e começa atrasado.
+- `request_only_missing_packets`: com `rtx-next-seqnum` ligado, uma pausa na captura é tratada como perda e o vídeo trava.
+- `show_late_frames`: por padrão, a saída de vídeo descarta quadros atrasados e a imagem congela.
 - `relay::Envelope`: o campo se chama `n` na rede. Mudar isso, o assunto ou a chave impede versões diferentes de se conectarem.

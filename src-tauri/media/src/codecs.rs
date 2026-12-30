@@ -103,7 +103,7 @@ impl Encoder {
         format!(
             "{convert} add-borders=true \
              ! {format},width={width},height={height},pixel-aspect-ratio=1/1 \
-             ! {encode}"
+             ! {encode} name=encoder"
         )
     }
 }

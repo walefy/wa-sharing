@@ -6,6 +6,7 @@ const REQUIRED_ELEMENTS: &[&str] = &[
     "dtlssrtpenc",
     "srtpenc",
     "rtph264pay",
+    "rtphdrexttwcc",
     "h264parse",
     "videorate",
     "x264enc",

@@ -96,7 +96,7 @@ Roda ao abrir, sem travar a interface, e pelo botão "Rodar diagnóstico".
 ## Riscos
 
 - **NAT/CGNAT:** alguns pares não conectam direto. Saídas: relay (TURN) ou Tailscale.
-- **Upload:** 8 a 12 Mbps por espectador em 1080p60.
+- **Upload:** 8 a 12 Mbps por espectador em 1080p60, com ajuste automático entre 1 e 10 Mbps. Como há um só encoder, a taxa segue o espectador com a pior conexão.
 - **Relays públicos:** mantidos por terceiros, sem garantia. O app usa 6 ao mesmo tempo e basta 1 em comum. Eles veem os IPs de quem conecta e os horários, mas não o conteúdo nem o código.
 - **Código da sala:** quem tem o código participa do mesmo canal cifrado. Ele só deve ser enviado a quem vai assistir.
 - **Privacidade:** participantes podem descobrir o IP uns dos outros.
@@ -123,7 +123,7 @@ Testado no Linux (Pop!_OS, Wayland, GPU AMD):
 
 Escrito, mas ainda não testado:
 
-- conexão entre dois PCs em redes diferentes, depois da correção do STUN de 29/12/2026. Antes dela, falhou entre Linux e Windows. Em duas redes simuladas com NAT, a versão antiga falha e a nova conecta
+- ajuste automático da taxa entre dois PCs reais. Na v0.1.1, Windows para Linux em redes diferentes conectou, mas com atraso enorme. Em redes simuladas com 8 Mbps de envio, ou com 2% de perda, a v0.1.1 trava e a nova fica perto de 0,12 s de atraso
 - placa de vídeo no Windows: no primeiro PC testado, o app caiu no x264
 - captura de uma janela real mudando de tamanho, depois da correção (a falha foi reproduzida e corrigida em teste automático)
 - no Windows: captura, codificação na placa de vídeo, transmitir e assistir. No GitHub Actions, sem placa de vídeo, o pacote abriu a janela e codificou pelo processador

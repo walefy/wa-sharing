@@ -8,6 +8,9 @@ use tokio::{
     time::timeout,
 };
 
+pub const REPORTS_ID: u32 = 1;
+pub const REPORTS_URI: &str =
+    "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01";
 const LATENCY_MS: u32 = 60;
 const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
 const GATHERING_TIMEOUT: Duration = Duration::from_secs(6);
@@ -38,7 +41,23 @@ pub async fn create_answer(webrtc: &gst::Element, offer: &str) -> Result<String>
     choose_stun_server(webrtc).await;
     set_remote(webrtc, WebRTCSDPType::Offer, offer).await?;
     let answer = create_description(webrtc, "create-answer", "answer").await?;
+    let answer = accept_network_reports(answer, offer);
     publish_local(webrtc, answer).await
+}
+
+fn accept_network_reports(
+    answer: WebRTCSessionDescription,
+    offer: &str,
+) -> WebRTCSessionDescription {
+    let extension = format!("{REPORTS_ID} {REPORTS_URI}");
+    if !offer.contains(&extension) {
+        return answer;
+    }
+    let mut sdp = answer.sdp().to_owned();
+    if let Some(video) = sdp.media_mut(0) {
+        video.add_attribute("extmap", Some(&extension));
+    }
+    WebRTCSessionDescription::new(WebRTCSDPType::Answer, sdp)
 }
 
 pub async fn set_remote(webrtc: &gst::Element, kind: WebRTCSDPType, sdp: &str) -> Result<()> {

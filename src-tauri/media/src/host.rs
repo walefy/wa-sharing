@@ -1,3 +1,4 @@
+mod bitrate;
 mod capture;
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
@@ -5,6 +6,7 @@ mod viewer;
 
 use crate::{Events, Quality, best_encoder, bus, webrtc};
 use anyhow::{Context, Result, anyhow};
+use bitrate::Bitrate;
 use gst::prelude::*;
 use gst_webrtc::WebRTCSDPType;
 use std::{
@@ -21,6 +23,7 @@ pub struct Host {
     pipeline: gst::Pipeline,
     tee: gst::Element,
     viewers: Mutex<HashMap<u64, Viewer>>,
+    bitrate: Bitrate,
     frames: Arc<AtomicU64>,
     bytes: Arc<AtomicU64>,
     last_sample: Mutex<Sample>,
@@ -38,7 +41,9 @@ impl Host {
         let pipeline = encoding_pipeline(quality)?;
         capture::renegotiate_memory_on_resize(&pipeline)?;
         let capture = capture::attach(&pipeline, source)?;
+        let encoder = pipeline.by_name("encoder").context("encoder")?;
         let host = Self {
+            bitrate: Bitrate::new(encoder, quality),
             tee: pipeline.by_name("out").context("tee")?,
             pipeline,
             viewers: Mutex::default(),
@@ -87,8 +92,14 @@ impl Host {
     }
 
     pub async fn offer(&self, id: u64) -> Result<String> {
-        let (viewer, negotiation) =
-            Viewer::add(&self.pipeline, &self.tee, id, self.events.clone())?;
+        let (viewer, negotiation) = Viewer::add(
+            &self.pipeline,
+            &self.tee,
+            id,
+            &self.bitrate,
+            self.events.clone(),
+        )?;
+        self.bitrate.add(id);
         self.viewers.lock().unwrap().insert(id, viewer);
         let offer = negotiation.create_offer().await;
         if offer.is_err() {
@@ -134,6 +145,7 @@ impl Host {
     }
 
     pub fn remove(&self, id: u64) {
+        self.bitrate.remove(id);
         let viewer = self.viewers.lock().unwrap().remove(&id);
         if let Some(viewer) = viewer {
             viewer.remove(&self.pipeline, &self.tee);
