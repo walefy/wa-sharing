@@ -1,3 +1,4 @@
+use super::sound::Failures;
 use crate::{Events, MediaEvent, bus};
 use anyhow::{Context, Result};
 use gst::prelude::*;
@@ -115,6 +116,7 @@ pub struct Supervisor {
     capture: gst::Bin,
     source: String,
     frames: Arc<AtomicU64>,
+    sound_failures: Failures,
     events: Events,
     failures: u32,
     frames_at_last_failure: u64,
@@ -126,6 +128,7 @@ impl Supervisor {
         capture: gst::Bin,
         source: &str,
         frames: Arc<AtomicU64>,
+        sound_failures: Failures,
         events: Events,
     ) {
         let bus = bus::of(pipeline);
@@ -134,6 +137,7 @@ impl Supervisor {
             capture,
             source: source.to_owned(),
             frames,
+            sound_failures,
             events,
             failures: 0,
             frames_at_last_failure: 0,
@@ -165,6 +169,8 @@ impl Supervisor {
                 bus::log_error(error);
                 if from_capture {
                     Incident::CaptureLost
+                } else if self.sound_failures.record(message) {
+                    Incident::None
                 } else if self.is_from_pipeline(message) {
                     Incident::EncoderFailed
                 } else {

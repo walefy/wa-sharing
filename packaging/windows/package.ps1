@@ -5,8 +5,9 @@ param(
 $ErrorActionPreference = "Stop"
 
 $gstreamerPlugins = @(
-    "app", "coreelements", "d3d11", "dtls", "libav", "mediafoundation", "nice", "nvcodec", "amfcodec", "qsv",
-    "rtp", "rtpmanager", "sctp", "srtp", "videoconvertscale", "videoparsersbad", "videorate", "videotestsrc",
+    "app", "audioconvert", "audiomixer", "audioresample", "audiotestsrc", "coreelements", "d3d11", "dtls",
+    "libav", "mediafoundation", "nice", "nvcodec", "amfcodec", "opus", "qsv", "rtp", "rtpmanager", "sctp",
+    "srtp", "videoconvertscale", "videoparsersbad", "videorate", "videotestsrc", "volume", "wasapi2",
     "webrtc", "x264"
 )
 

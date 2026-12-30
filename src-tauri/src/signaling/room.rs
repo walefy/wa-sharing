@@ -100,7 +100,7 @@ impl Reception {
     async fn run(self) {
         while let Some(Envelope { peer, body, .. }) = self.link.recv().await {
             match body {
-                Body::Join { name } => self.receive_guest(peer, &name),
+                Body::Join { name, hears_sound } => self.receive_guest(peer, &name, hears_sound),
                 Body::Answer { sdp } => self.finish_connection(peer, &sdp).await,
                 Body::Ping => self.confirm_presence(peer),
                 Body::Leave => self.dismiss(peer).await,
@@ -109,7 +109,7 @@ impl Reception {
         }
     }
 
-    fn receive_guest(&self, peer: u64, name: &str) {
+    fn receive_guest(&self, peer: u64, name: &str, hears_sound: bool) {
         let reply = match self.guests.lock().unwrap().get(&peer) {
             Some(Guest::Waiting) => Some(Body::Waiting),
             Some(Guest::Offered(sdp)) => Some(Body::Offer { sdp: sdp.clone() }),
@@ -119,11 +119,11 @@ impl Reception {
             Some(Guest::Answered) => return,
             None => None,
         };
-        let reply = reply.unwrap_or_else(|| self.ask_for_entry(peer, name));
+        let reply = reply.unwrap_or_else(|| self.ask_for_entry(peer, name, hears_sound));
         self.link.send(peer, reply);
     }
 
-    fn ask_for_entry(&self, peer: u64, name: &str) -> Body {
+    fn ask_for_entry(&self, peer: u64, name: &str, hears_sound: bool) -> Body {
         if self.is_full() {
             return Body::Refused {
                 reason: "A sala está cheia.".into(),
@@ -138,6 +138,7 @@ impl Reception {
         });
         let admission = Admission {
             peer,
+            hears_sound,
             link: self.link.clone(),
             guests: self.guests.clone(),
             host: Arc::downgrade(&self.host),
@@ -187,6 +188,7 @@ impl Reception {
 
 struct Admission {
     peer: u64,
+    hears_sound: bool,
     link: Arc<Link>,
     guests: Guests,
     host: Weak<Host>,
@@ -209,7 +211,7 @@ impl Admission {
         let Some(host) = self.host.upgrade() else {
             return false;
         };
-        match host.offer(self.peer).await {
+        match host.offer(self.peer, self.hears_sound).await {
             Ok(sdp) => {
                 self.remember(Guest::Offered(sdp.clone()));
                 self.link.send(self.peer, Body::Offer { sdp });

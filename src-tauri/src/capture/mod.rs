@@ -6,7 +6,7 @@ mod windows;
 #[cfg(target_os = "linux")]
 pub use linux::{Capture, sources};
 #[cfg(windows)]
-pub use windows::{Capture, sources};
+pub use windows::{Capture, is_window, sources, window_process};
 
 #[derive(serde::Serialize, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]

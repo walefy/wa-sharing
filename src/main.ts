@@ -8,6 +8,7 @@ import { restoreAccent } from "./accents";
 import {
   joinRequested,
   joinWaiting,
+  loadSoundPrograms,
   loadSources,
   refreshStats,
   runChecks,
@@ -20,6 +21,7 @@ import { render } from "./render";
 import { state } from "./state";
 
 const STATS_INTERVAL_MS = 1000;
+const PROGRAMS_INTERVAL_MS = 2000;
 
 function reloadSourcesOnReturn() {
   const isChoosing = state.view === "share" && !state.isLive && !state.isStarting;
@@ -32,5 +34,7 @@ listenToUser();
 backend.listen({ joinRequested, joinWaiting, shareEnded, watchEnded });
 window.addEventListener("focus", reloadSourcesOnReturn);
 setInterval(refreshStats, STATS_INTERVAL_MS);
+setInterval(loadSoundPrograms, PROGRAMS_INTERVAL_MS);
 loadSources();
+loadSoundPrograms();
 runChecks();

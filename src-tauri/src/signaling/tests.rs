@@ -68,7 +68,7 @@ fn open_room(relays: &[String]) -> (Arc<Host>, Room, UnboundedReceiver<JoinReque
     let source = "videotestsrc is-live=true \
                   ! video/x-raw,format=NV12,width=1920,height=1080,framerate=60/1";
     let (events, _) = unbounded_channel();
-    let host = Arc::new(Host::start(source, Quality::MAX, events).unwrap());
+    let host = Arc::new(Host::start(source, Quality::MAX, true, events).unwrap());
     let (requests_tx, requests) = unbounded_channel();
     let room = Room::open_on(relays, host.clone(), requests_tx).unwrap();
     (host, room, requests)
@@ -112,7 +112,7 @@ async fn refuse_then_accept(relays: &[String]) {
         .unwrap();
     let sink = gst::ElementFactory::make("fakesink").build().unwrap();
     let (events_tx, mut events) = unbounded_channel();
-    let player = Player::new(sink, events_tx).unwrap();
+    let player = Player::new(sink, silent_sink(), events_tx).unwrap();
     let session = accepted.connect(&player).await.unwrap();
     timeout(Duration::from_secs(15), wait_connected(&mut events))
         .await
@@ -184,4 +184,11 @@ async fn closing_the_room_warns_the_viewer() {
     let asked = Instant::now();
     assert!(!session.is_alive().await);
     assert!(asked.elapsed() < Duration::from_secs(2));
+}
+
+fn silent_sink() -> gst::Element {
+    gst::ElementFactory::make("fakesink")
+        .property("sync", true)
+        .build()
+        .unwrap()
 }

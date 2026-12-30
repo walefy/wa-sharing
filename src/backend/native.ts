@@ -5,12 +5,14 @@ import type { Backend, Check } from "./types";
 export const native: Backend = {
   isDemo: false,
   sources: () => invoke("sources"),
-  startShare: (source, quality) => invoke("start_share", { source, quality }),
+  soundPrograms: () => invoke("sound_programs"),
+  startShare: (source, quality, sound) => invoke("start_share", { source, quality, sound }),
   stopShare: () => invoke("stop_share"),
   stats: () => invoke("share_stats"),
   answerRequest: (id, accept) => invoke("answer_request", { id, accept }),
   joinRoom: (code, name) => invoke("join_room", { code, name }),
   leaveRoom: () => invoke("leave_room"),
+  setVolume: (volume) => invoke("set_volume", { volume }),
 
   diagnose(onCheck) {
     const channel = new Channel<Check>();

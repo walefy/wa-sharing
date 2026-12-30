@@ -12,11 +12,24 @@ export type Quality = {
   fps: 30 | 60;
 };
 
+export type SoundChoice = {
+  enabled: boolean;
+  program: string | null;
+};
+
+export type SoundPrograms = {
+  automatic: boolean;
+  names: string[];
+};
+
+export type SoundStatus = "off" | "waiting" | "on";
+
 export type Stats = {
   code: string;
   ready: boolean;
   fps: number;
   mbps: number;
+  sound: SoundStatus;
   viewers: string[];
 };
 
@@ -45,12 +58,14 @@ export type Events = {
 export interface Backend {
   isDemo: boolean;
   sources(): Promise<Source[]>;
-  startShare(sourceId: string, quality: Quality): Promise<void>;
+  soundPrograms(): Promise<SoundPrograms | null>;
+  startShare(sourceId: string, quality: Quality, sound: SoundChoice): Promise<void>;
   stopShare(): Promise<void>;
   stats(): Promise<Stats>;
   answerRequest(id: string, accept: boolean): Promise<void>;
   joinRoom(code: string, name: string): Promise<void>;
   leaveRoom(): Promise<void>;
+  setVolume(volume: number): Promise<void>;
   diagnose(onCheck: (check: Check) => void): Promise<void>;
   listen(events: Events): void;
 }

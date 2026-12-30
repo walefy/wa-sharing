@@ -7,7 +7,7 @@ use crate::{
 use gst::prelude::*;
 use std::{
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicU64, Ordering},
     },
     time::Duration,
@@ -26,17 +26,28 @@ const FRAME_TIME: Duration = Duration::from_millis(16);
 fn start_host(source: &str) -> (Host, UnboundedReceiver<MediaEvent>) {
     gst::init().unwrap();
     let (events_tx, events) = unbounded_channel();
-    let host = Host::start(source, Quality::MAX, events_tx).unwrap();
+    let host = Host::start(source, Quality::MAX, true, events_tx).unwrap();
     (host, events)
+}
+
+fn silent_sink() -> gst::Element {
+    gst::ElementFactory::make("fakesink")
+        .property("sync", true)
+        .build()
+        .unwrap()
 }
 
 async fn connect(host: &Host, id: u64, sink: gst::Element) -> Player {
     let (events, _) = unbounded_channel();
-    let player = Player::new(sink, events).unwrap();
-    let offer = host.offer(id).await.unwrap();
+    let player = Player::new(sink, silent_sink(), events).unwrap();
+    negotiate(host, id, &player).await;
+    player
+}
+
+async fn negotiate(host: &Host, id: u64, player: &Player) {
+    let offer = host.offer(id, true).await.unwrap();
     let answer = player.answer(&offer).await.unwrap();
     host.answer(id, &answer).await.unwrap();
-    player
 }
 
 async fn connect_counter(host: &Host, id: u64) -> (Player, Arc<AtomicU64>) {
@@ -244,8 +255,102 @@ fn ask_for_memory_like_pipewire(host: &Host) {
 #[ignore = "usa a internet"]
 async fn offer_has_the_public_address() {
     let (host, _events) = start_host(BALL);
-    let offer = host.offer(1).await.unwrap();
+    let offer = host.offer(1, true).await.unwrap();
     let socket = UdpSocket::bind("0.0.0.0:0").await.unwrap();
     let public = public_address(&socket, SERVERS[0]).await.unwrap();
     assert!(offer.contains(&format!(" {} ", public.ip())));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sound_follows_the_chosen_inputs() {
+    let (host, mut video_events) = start_host(BALL);
+    let (sound, level) = level_meter();
+    let (events, _) = unbounded_channel();
+    let player = Player::new(silent_sink(), sound, events).unwrap();
+    negotiate(&host, 1, &player).await;
+    sleep(Duration::from_secs(3)).await;
+    assert!(level.current() < SILENCE_DB, "{}", level.current());
+
+    let tone = "audiotestsrc is-live=true volume=0.5".to_owned();
+    host.set_sound_inputs(std::slice::from_ref(&tone));
+    sleep(Duration::from_secs(1)).await;
+    println!("com som: {} dB", level.current());
+    assert!(level.current() > LOUD_DB && host.is_capturing_sound());
+
+    player.set_volume(0.0);
+    sleep(Duration::from_millis(500)).await;
+    assert!(level.current() < SILENCE_DB, "{}", level.current());
+    player.set_volume(1.0);
+
+    let broken = format!("{tone} ! identity error-after=20");
+    host.set_sound_inputs(&[broken, "does-not-exist".to_owned()]);
+    sleep(Duration::from_secs(1)).await;
+    assert!(!host.is_capturing_sound());
+    assert!(level.current() < SILENCE_DB, "{}", level.current());
+
+    host.set_sound_inputs(&[tone]);
+    sleep(Duration::from_secs(1)).await;
+    assert!(level.current() > LOUD_DB, "{}", level.current());
+    assert_still_streaming(&mut video_events);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn older_viewers_get_only_the_video() {
+    let (host, _video_events) = start_host(BALL);
+    let count = |offer: String| {
+        (
+            offer.matches("m=video").count(),
+            offer.matches("m=audio").count(),
+        )
+    };
+    assert_eq!(count(host.offer(1, false).await.unwrap()), (1, 0));
+    assert_eq!(count(host.offer(2, true).await.unwrap()), (1, 1));
+}
+
+const SILENCE_DB: f64 = -60.0;
+const LOUD_DB: f64 = -20.0;
+
+struct Level(Arc<Mutex<f64>>);
+
+impl Level {
+    fn current(&self) -> f64 {
+        *self.0.lock().unwrap()
+    }
+}
+
+fn level_meter() -> (gst::Element, Level) {
+    let description = "audioconvert ! audio/x-raw,format=S16LE ! fakesink name=out sync=true";
+    let sink = gst::parse::bin_from_description(description, true).unwrap();
+    let output = sink.by_name("out").unwrap().static_pad("sink").unwrap();
+    let level = Arc::new(Mutex::new(f64::NEG_INFINITY));
+    let measured = level.clone();
+    output.add_probe(gst::PadProbeType::BUFFER, move |_, info| {
+        let samples = info.buffer().unwrap().map_readable().unwrap();
+        let loudest = samples
+            .chunks_exact(2)
+            .map(|sample| f64::from(i16::from_le_bytes([sample[0], sample[1]])).abs())
+            .fold(0.0, f64::max);
+        *measured.lock().unwrap() = 20.0 * (loudest / f64::from(i16::MAX)).log10();
+        gst::PadProbeReturn::Ok
+    });
+    (sink.upcast(), Level(level))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn video_survives_a_broken_sound_output() {
+    let (host, _video_events) = start_host(BALL);
+    let broken = "audioconvert ! identity error-after=50 ! fakesink sync=true";
+    let broken = gst::parse::bin_from_description(broken, true).unwrap();
+    let (events, mut player_events) = unbounded_channel();
+    let player = Player::new(silent_sink(), broken.upcast(), events).unwrap();
+    negotiate(&host, 1, &player).await;
+    sleep(Duration::from_secs(4)).await;
+
+    let before = player.frames().load(Ordering::Relaxed);
+    sleep(Duration::from_secs(1)).await;
+    let received = player.frames().load(Ordering::Relaxed) - before;
+    assert!(received > 40, "{received}");
+    while let Ok(event) = player_events.try_recv() {
+        assert!(!matches!(event, MediaEvent::Ended(_)), "{event:?}");
+    }
 }

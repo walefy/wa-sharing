@@ -45,8 +45,15 @@ O vídeo é codificado uma vez e enviado a todos. A sinalização fica isolada (
 
 ### Áudio
 
-- Som de todo o PC ou só do programa escolhido, para não devolver a voz da call.
-- Som por programa exige Windows 10 versão 2004 ou mais recente.
+- Pode ser desligado antes de transmitir. Quem assiste controla o volume.
+- Windows: transmitir uma janela envia só o som daquele programa; transmitir a tela envia o som do PC, menos o do Discord, para não devolver a voz da call.
+- Linux: o seletor do sistema não informa qual programa foi escolhido, então o app mostra a lista dos programas que estão tocando algo. Ao transmitir uma janela sem escolher um, a transmissão vai sem som.
+- Uma call feita no navegador não é reconhecida e pode voltar como eco.
+- Som por programa exige Windows 10 versão 2004 ou mais recente. Antes disso, transmitir a tela envia o som do PC todo, e transmitir uma janela vai sem som.
+- O microfone nunca é capturado.
+- Falha no som não interrompe o vídeo.
+- Opus a 128 kbps, somados à taxa do vídeo para cada espectador.
+- Versões sem som continuam funcionando com as novas, só com vídeo.
 
 ### Diagnóstico
 
@@ -109,7 +116,7 @@ Chat, voz, webcam, gravação, controle remoto, contas, salas públicas, celular
 
 ## Situação atual
 
-Etapa 1 em andamento.
+Etapas 1 e 2 em andamento.
 
 Testado no Linux (Pop!_OS, Wayland, GPU AMD):
 
@@ -119,12 +126,16 @@ Testado no Linux (Pop!_OS, Wayland, GPU AMD):
 - captura que falha é reaberta sozinha, sem derrubar quem assiste
 - abrir, fechar e reabrir o vídeo no app; o player avisa quando a transmissão acaba
 - player nativo com decodificação na GPU
+- som de um programa escolhido, do PipeWire até quem assiste, e silêncio quando o programa fecha
+- som e vídeo com cerca de 10 ms de diferença e 0,12 s de atraso em redes simuladas, inclusive com 2% de perda. A saída de som real acrescenta cerca de 60 ms aos dois
 - diagnóstico, menos os itens abaixo
 
 Escrito, mas ainda não testado:
 
 - ajuste automático da taxa entre dois PCs reais. Na v0.1.1, Windows para Linux em redes diferentes conectou, mas com atraso enorme. Em redes simuladas com 8 Mbps de envio, ou com 2% de perda, a v0.1.1 trava e a nova fica perto de 0,12 s de atraso
 - placa de vídeo no Windows: em um PC com RTX 4060, até a v0.1.2 o app caía no x264, porque passava ao NVENC uma opção inexistente. Corrigido, falta confirmar nesse PC
+- som no Windows: captura por programa, exclusão do Discord e reprodução
+- som entre dois PCs reais e durante uma call
 - captura de uma janela real mudando de tamanho, depois da correção (a falha foi reproduzida e corrigida em teste automático)
 - no Windows: captura, codificação na placa de vídeo, transmitir e assistir. No GitHub Actions, sem placa de vídeo, o pacote abriu a janela e codificou pelo processador
 - transmitir e assistir pelo AppImage: ele abre e usa a placa de vídeo neste PC, e passa na autoverificação no Ubuntu 24.04 e no Fedora 45

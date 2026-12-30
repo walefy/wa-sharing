@@ -8,6 +8,7 @@ App desktop P2P de compartilhamento de tela. Leia `SPEC.md` antes de mudar compo
 - `npm run dev`: interface em http://localhost:1420
 - `npm run build`: checa os tipos e gera `dist/`
 - `npx tauri dev`: app completo. `WA_TEST=1` inclui uma "Imagem de teste" em Telas, que dispensa o seletor do sistema
+- `cargo test sound::linux -- --ignored`: captura o som de um programa real pelo PipeWire. Toca um tom muito baixo
 - `cargo test internet_room -- --ignored`: sala completa pelos relays reais. `cargo test public_relays -- --ignored --nocapture`: mede cada relay
 - `cargo test -p wa-media -- --ignored`: confere pela internet os servidores STUN e o endereço público enviado ao amigo
 - `cargo test --workspace -- --test-threads=1` em `src-tauri/`: inclui transmissões reais de teste e usa a GPU. Em paralelo, os testes disputam a placa e alguns falham
@@ -35,12 +36,14 @@ App (`src-tauri/src/`):
 - `share.rs` e `watch.rs`: comandos de transmitir e de assistir; `state.rs`: estado do app
 - `relay/`: canal cifrado pelos relays e código da sala
 - `signaling/`: lado de quem transmite (`room.rs`) e de quem assiste (`entry.rs`)
+- `sound/`: de quais programas capturar o som, um arquivo por sistema
 - `diagnose/`: verificações; nunca inclui IPs nos resultados
 - `capture/` e `player_window/`: um arquivo por sistema
 
 Vídeo (`src-tauri/media/src/`), sem depender do Tauri:
 
-- `host.rs` e `host/`: captura, encoder e espectadores; `player.rs`: quem assiste
+- `host.rs` e `host/`: captura, encoder e espectadores; `host/sound.rs`: mistura e codifica o som; `host/track.rs`: envia vídeo ou som a um espectador
+- `player.rs`: quem assiste; `player/sound.rs`: toca o som
 - `codecs.rs`: escolha de encoder e decoder; `webrtc.rs`: negociação; `stun.rs`: endereço público; `congestion.rs`: cálculo da taxa; `host/bitrate.rs`: aplica a taxa no encoder
 
 ## Estilo
@@ -63,6 +66,9 @@ Vídeo (`src-tauri/media/src/`), sem depender do Tauri:
 - O vídeo nunca passa pelos relays, que servem só para sinalização.
 - STUN: o `webrtcbin` pergunta no formato antigo (RFC 3489), que `stun.cloudflare.com` ignora. Servidor novo em `stun.rs` só entra se passar em `every_server_answers`, e precisa ser definido antes da negociação. Sem ele, amigos em redes diferentes não conectam.
 - A taxa do vídeo se ajusta sozinha pelos relatórios de rede (TWCC). Voltar a uma taxa fixa faz o vídeo se acumular no roteador e atrasar vários segundos.
+- O vídeo é sempre a primeira faixa da oferta e o som a segunda: `accept_network_reports` e `send_only` contam com isso.
+- Som só vai para quem envia `hears_sound` ao pedir entrada. As versões até a 0.1.3 não recebem nem o vídeo se houver som na oferta.
+- Transmitir uma janela nunca pode cair no som do PC todo, nem uma captura de som cair no microfone.
 - Codificar uma vez e enviar a todos; nunca um encoder por espectador.
 - Escapar com `esc()` todo texto externo (títulos de janelas, nomes, códigos) antes de pôr no HTML.
 - Dados de demonstração devem aparecer identificados na interface.
@@ -87,4 +93,9 @@ Cada item parece dispensável no código, mas removê-lo traz um defeito de volt
 - `drop_until_connected`: sem isso, quem entra recebe uns 3 s de vídeo acumulado e começa atrasado.
 - `request_only_missing_packets`: com `rtx-next-seqnum` ligado, uma pausa na captura é tratada como perda e o vídeo trava.
 - `show_late_frames`: por padrão, a saída de vídeo descarta quadros atrasados e a imagem congela.
+- `audiotestsrc wave=silence` na entrada do misturador: mantém o som fluindo quando nada toca. Sem ele, a oferta para o espectador fica esperando.
+- `node.dont-reconnect` e `node.dont-fallback`: sem eles, o PipeWire pode ligar a captura ao microfone quando o programa fecha.
+- `use-inband-fec` no `opusdec` fica desligado: acrescenta 120 ms de atraso ao vídeo e ao som.
+- `sound::Failures`: erro numa captura de som só a desliga. Fora dali, um erro na pipeline é tratado como falha do encoder.
+- `use_clock(SystemClock)`: sem isso, a placa de som passa a ditar o relógio do vídeo.
 - `relay::Envelope`: o campo se chama `n` na rede. Mudar isso, o assunto ou a chave impede versões diferentes de se conectarem.

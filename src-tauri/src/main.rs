@@ -8,6 +8,7 @@ mod player_window;
 mod relay;
 mod share;
 mod signaling;
+mod sound;
 mod state;
 mod watch;
 
@@ -19,6 +20,11 @@ async fn sources() -> Vec<capture::Source> {
     tokio::task::spawn_blocking(capture::sources)
         .await
         .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn sound_programs() -> Option<sound::Programs> {
+    tokio::task::spawn_blocking(sound::programs).await.ok()
 }
 
 #[tauri::command]
@@ -50,6 +56,7 @@ fn main() {
         .manage(App::default())
         .invoke_handler(tauri::generate_handler![
             sources,
+            sound_programs,
             diagnose,
             share::start_share,
             share::stop_share,
@@ -57,6 +64,7 @@ fn main() {
             share::answer_request,
             watch::join_room,
             watch::leave_room,
+            watch::set_volume,
         ])
         .on_window_event(quit_with_main_window)
         .run(tauri::generate_context!())

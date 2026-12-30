@@ -1,6 +1,7 @@
 import type { Quality, Source, SourceKind } from "../backend";
 import { disabledIf, each, escapeHtml } from "../html";
 import { selectedSource, state } from "../state";
+import { soundSetup } from "./sound-setup";
 
 export const sourcePicker = () => `
   <section class="stage">
@@ -34,6 +35,7 @@ export const sourcePicker = () => `
         ${qualityButton("fps", 60, "60")}
       </div>
     </div>
+    ${soundSetup()}
     ${launch()}
   </aside>`;
 

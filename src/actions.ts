@@ -1,5 +1,6 @@
 import { backend, type JoinRequest } from "./backend";
 import { notify, render, renderIfViewing } from "./render";
+import { soundChoice } from "./sound";
 import { state } from "./state";
 
 const REQUEST_LIFETIME_MS = 75_000;
@@ -13,11 +14,26 @@ export async function loadSources() {
   if (!state.isStarting) renderIfViewing("share");
 }
 
+export async function loadSoundPrograms() {
+  const isChoosing = state.view === "share" && !state.isLive && !state.isStarting;
+  if (!isChoosing) return;
+  const programs = await backend.soundPrograms();
+  if (!programs) return;
+  const { sound } = state;
+  const isSame =
+    sound.automatic === programs.automatic && sound.programs.join("\n") === programs.names.join("\n");
+  const isPicking = document.activeElement?.id === "sound-program";
+  if (isSame || isPicking) return;
+  sound.automatic = programs.automatic;
+  sound.programs = programs.names;
+  if (!state.isStarting) renderIfViewing("share");
+}
+
 export async function startShare() {
   state.isStarting = true;
   render();
   try {
-    await backend.startShare(state.selectedId, state.quality);
+    await backend.startShare(state.selectedId, state.quality, soundChoice());
     state.isLive = true;
     state.stats = await backend.stats();
     state.isStarting = false;
@@ -83,11 +99,20 @@ export async function joinRoom() {
   try {
     await backend.joinRoom(state.joinCode, state.name);
     state.isWatching = true;
+    await applyVolume();
   } catch (error) {
     state.joinError = messageOf(error);
   }
   state.joinStep = "idle";
   render();
+}
+
+const applyVolume = () => backend.setVolume((state.volume / 100) ** 3);
+
+export function changeVolume(volume: string) {
+  state.volume = Number(volume);
+  localStorage.setItem("volume", volume);
+  applyVolume();
 }
 
 export function joinWaiting() {

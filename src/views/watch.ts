@@ -13,6 +13,10 @@ const watching = () => `
   <section class="join">
     <h1>Você está assistindo</h1>
     <p>O vídeo abriu em outra janela. Dê dois cliques nele para usar a tela cheia.</p>
+    <div class="volume">
+      <label for="volume">Volume</label>
+      <input id="volume" type="range" min="0" max="100" value="${state.volume}">
+    </div>
     <button class="danger" id="leave">Sair da sala</button>
   </section>`;
 

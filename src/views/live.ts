@@ -1,8 +1,14 @@
-import type { JoinRequest } from "../backend";
+import type { JoinRequest, SoundStatus } from "../backend";
 import { disabledIf, each, escapeHtml, when } from "../html";
 import { selectedSource, state } from "../state";
 
 const UNKNOWN = "–";
+
+const soundLabels: Record<SoundStatus, string> = {
+  off: "Desligado",
+  waiting: "Nada tocando",
+  on: "Ligado",
+};
 
 export const live = () => `
   <section class="stage">
@@ -36,6 +42,7 @@ function meters() {
       ${meter("Quadros por segundo", fps)}
       ${meter("Vídeo", `${video} <small>Mbps</small>`)}
       ${meter("Upload total", `${upload} <small>Mbps</small>`)}
+      ${meter("Som", stats ? soundLabels[stats.sound] : UNKNOWN)}
     </dl>`;
 }
 

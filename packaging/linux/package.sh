@@ -12,8 +12,9 @@ webkit=$app$system/webkit2gtk-4.1
 export APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64
 
 gstreamer_plugins=(
-  app coreelements dtls gtk gtkwayland libav nice nvcodec opengl pipewire rtp rtpmanager sctp srtp
-  va videoconvertscale videoparsersbad videorate videotestsrc webrtc x264
+  app audioconvert audiomixer audioresample audiotestsrc coreelements dtls gtk gtkwayland libav nice
+  nvcodec opengl opus pipewire pulseaudio rtp rtpmanager sctp srtp va videoconvertscale
+  videoparsersbad videorate videotestsrc volume webrtc x264
 )
 libraries_from_the_system=('libva.so*' 'libva-*' 'libwayland-*')
 

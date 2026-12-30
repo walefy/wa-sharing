@@ -103,6 +103,16 @@ fn window_title(window: HWND) -> Option<String> {
     (length > 0).then(|| String::from_utf16_lossy(&text[..length]))
 }
 
+pub fn is_window(source: &str) -> bool {
+    source.starts_with('w')
+}
+
+pub fn window_process(source: &str) -> Option<u32> {
+    let handle: usize = source.strip_prefix('w')?.parse().ok()?;
+    let id = process_id(HWND(handle as *mut _));
+    (id != 0).then_some(id)
+}
+
 fn process_id(window: HWND) -> u32 {
     let mut id = 0;
     unsafe { GetWindowThreadProcessId(window, Some(&mut id)) };

@@ -1,6 +1,7 @@
 use crate::{
     capture::Capture,
     signaling::{JoinRequest, Room},
+    sound,
     state::{App, Reply, failure, notify_ui},
 };
 use std::{
@@ -18,6 +19,15 @@ pub struct Share {
     host: Arc<Host>,
     room: Room,
     capture: Capture,
+    has_sound: bool,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+enum SoundStatus {
+    Off,
+    Waiting,
+    On,
 }
 
 #[derive(serde::Serialize)]
@@ -26,6 +36,7 @@ pub struct Stats {
     ready: bool,
     fps: f64,
     mbps: f64,
+    sound: SoundStatus,
     viewers: Vec<String>,
 }
 
@@ -35,6 +46,7 @@ pub async fn start_share(
     state: State<'_, App>,
     source: String,
     quality: Quality,
+    sound: sound::Choice,
 ) -> Reply<()> {
     let mut current = state.share.lock().await;
     if current.is_some() {
@@ -45,7 +57,8 @@ pub async fn start_share(
 
     let (events_tx, events) = mpsc::unbounded_channel();
     let description = capture.description.clone();
-    let started = spawn_blocking(move || Host::start(&description, quality, events_tx))
+    let has_sound = sound.enabled;
+    let started = spawn_blocking(move || Host::start(&description, quality, has_sound, events_tx))
         .await
         .map_err(failure)?;
     let host = match started {
@@ -70,11 +83,15 @@ pub async fn start_share(
     state.viewer_names.lock().unwrap().clear();
     spawn(announce_requests(app.clone(), requests));
     spawn(follow_host(app.clone(), id, Arc::downgrade(&host), events));
+    if has_sound {
+        spawn(sound::follow(Arc::downgrade(&host), source, sound));
+    }
     *current = Some(Share {
         id,
         host,
         room,
         capture,
+        has_sound,
     });
     Ok(())
 }
@@ -106,8 +123,21 @@ pub async fn share_stats(state: State<'_, App>) -> Reply<Stats> {
         ready: share.room.is_ready(),
         fps,
         mbps,
+        sound: share.sound_status(),
         viewers,
     })
+}
+
+impl Share {
+    fn sound_status(&self) -> SoundStatus {
+        if !self.has_sound {
+            SoundStatus::Off
+        } else if self.host.is_capturing_sound() {
+            SoundStatus::On
+        } else {
+            SoundStatus::Waiting
+        }
+    }
 }
 
 #[tauri::command]

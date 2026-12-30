@@ -11,11 +11,21 @@ const REQUIRED_ELEMENTS: &[&str] = &[
     "videorate",
     "x264enc",
     "avdec_h264",
+    "audiotestsrc",
+    "audiomixer",
+    "audioconvert",
+    "audioresample",
+    "volume",
+    "opusenc",
+    "opusdec",
+    "rtpopuspay",
+    "rtpopusdepay",
 ];
 
 #[cfg(target_os = "linux")]
 const PLATFORM_ELEMENTS: &[&str] = &[
     "pipewiresrc",
+    "pulsesink",
     "videoconvertscale",
     "gtkwaylandsink",
     "gtkglsink",
@@ -24,6 +34,8 @@ const PLATFORM_ELEMENTS: &[&str] = &[
 #[cfg(windows)]
 const PLATFORM_ELEMENTS: &[&str] = &[
     "d3d11screencapturesrc",
+    "wasapi2src",
+    "wasapi2sink",
     "d3d11convert",
     "d3d11download",
     "d3d11videosink",

@@ -1,7 +1,17 @@
 import { setAccent } from "./accents";
-import { answerRequest, copyText, joinRoom, leaveRoom, runChecks, startShare, stopShare } from "./actions";
+import {
+  answerRequest,
+  changeVolume,
+  copyText,
+  joinRoom,
+  leaveRoom,
+  runChecks,
+  startShare,
+  stopShare,
+} from "./actions";
 import type { Quality, SourceKind } from "./backend";
 import { app, render } from "./render";
+import { ALL_PROGRAMS } from "./sound";
 import { state, type View } from "./state";
 import { reportText } from "./views/diagnosis";
 
@@ -24,13 +34,17 @@ const buttonsByData: Record<string, Handler> = {
   source: changing((id) => (state.selectedId = id)),
   height: changing((height) => (state.quality.height = Number(height) as Quality["height"])),
   fps: changing((fps) => (state.quality.fps = Number(fps) as Quality["fps"])),
+  sound: changing((value) => (state.sound.isOn = value === "on")),
   kind: changing((kind) => {
     state.sourceKind = kind as SourceKind;
+    state.sound.option = kind === "screen" ? ALL_PROGRAMS : "";
     state.selectedId = "";
   }),
 };
 
 const inputsById: Record<string, Handler> = {
+  volume: changeVolume,
+  "sound-program": changing((option) => (state.sound.option = option)),
   code: (code) => (state.joinCode = code),
   name: (name) => {
     state.name = name;

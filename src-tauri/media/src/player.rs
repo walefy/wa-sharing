@@ -1,11 +1,15 @@
+mod sound;
+
 use crate::{Events, MediaEvent, best_decoder, bus, codecs::to_rgb, webrtc};
 use anyhow::{Context, Result};
 use gst::prelude::*;
 use gst_webrtc::WebRTCRTPTransceiver;
 use std::sync::{
-    Arc,
+    Arc, Mutex,
     atomic::{AtomicU64, Ordering},
 };
+
+pub use sound::{is_available as has_sound_output, output as sound_output};
 
 const WAYLAND_SINK: &str = "gtkwaylandsink";
 
@@ -13,13 +17,15 @@ pub struct Player {
     pipeline: gst::Pipeline,
     webrtc: gst::Element,
     frames: Arc<AtomicU64>,
+    volume: Arc<Mutex<f64>>,
 }
 
 impl Player {
-    pub fn new(sink: gst::Element, events: Events) -> Result<Self> {
+    pub fn new(sink: gst::Element, sound_output: gst::Element, events: Events) -> Result<Self> {
         let decoder =
             best_decoder().context("Nenhum decodificador de vídeo funcionou neste PC.")?;
         let pipeline = gst::Pipeline::new();
+        pipeline.use_clock(Some(&gst::SystemClock::obtain()));
         let webrtc = webrtc::new_element(0, events.clone())?;
         pipeline.add(&webrtc)?;
         recover_lost_packets(&webrtc);
@@ -28,17 +34,27 @@ impl Player {
 
         let frames = count_frames(&sink)?;
         show_incoming_video(&pipeline, &webrtc, sink, decoder, events.clone());
-        bus::report_end(&pipeline, events);
+        let volume = Arc::new(Mutex::new(1.0));
+        play_incoming_sound(&pipeline, &webrtc, sound_output, volume.clone());
+        bus::report_end(&pipeline, sound::BIN, events);
         pipeline.set_state(gst::State::Playing)?;
         Ok(Self {
             pipeline,
             webrtc,
             frames,
+            volume,
         })
     }
 
     pub fn frames(&self) -> Arc<AtomicU64> {
         self.frames.clone()
+    }
+
+    pub fn set_volume(&self, volume: f64) {
+        let volume = volume.clamp(0.0, 1.0);
+        let mut current = self.volume.lock().unwrap();
+        *current = volume;
+        sound::set_volume(&self.pipeline, volume);
     }
 
     pub async fn answer(&self, offer: &str) -> Result<String> {
@@ -112,12 +128,34 @@ fn show_incoming_video(
             return;
         };
         let already_showing = sink.parent().is_some();
-        if pad.direction() != gst::PadDirection::Src || already_showing {
+        if pad.direction() != gst::PadDirection::Src || already_showing || sound::is_sound(pad) {
             return;
         }
         if let Err(error) = connect_sink(&pipeline, pad, &sink, decoder) {
             let reason = format!("Falha ao abrir o vídeo: {error}");
             let _ = events.send(MediaEvent::Ended(Some(reason)));
+        }
+    });
+}
+
+fn play_incoming_sound(
+    pipeline: &gst::Pipeline,
+    webrtc: &gst::Element,
+    output: gst::Element,
+    volume: Arc<Mutex<f64>>,
+) {
+    let pipeline = pipeline.downgrade();
+    webrtc.connect_pad_added(move |_, pad| {
+        let Some(pipeline) = pipeline.upgrade() else {
+            return;
+        };
+        let already_playing = output.parent().is_some();
+        if already_playing || !sound::is_sound(pad) {
+            return;
+        }
+        let volume = volume.lock().unwrap();
+        if let Err(error) = sound::play(&pipeline, pad, &output, *volume) {
+            eprintln!("som: {error:#}");
         }
     });
 }

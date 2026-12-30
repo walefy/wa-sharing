@@ -1,5 +1,6 @@
 mod cgnat;
 mod network;
+mod sound;
 mod system;
 mod video;
 
@@ -70,6 +71,8 @@ pub async fn run(emit: impl Fn(Check)) {
         emit(video::capture().await);
         let codecs = spawn_blocking(|| [video::encoder(), video::decoder()]).await;
         codecs.into_iter().flatten().for_each(&emit);
+        let sounds = spawn_blocking(|| [sound::output(), sound::capture()]).await;
+        sounds.into_iter().flatten().for_each(&emit);
     };
     let connection = async {
         network::connection().await.into_iter().for_each(&emit);

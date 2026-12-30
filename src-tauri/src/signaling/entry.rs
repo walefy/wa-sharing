@@ -45,7 +45,11 @@ pub(super) async fn request_entry_on(
     let search_started = Instant::now();
     let mut is_waiting = false;
     while started.elapsed() < ENTRY_TIMEOUT {
-        link.send(peer, Body::Join { name: name.into() });
+        let request = Body::Join {
+            name: name.into(),
+            hears_sound: true,
+        };
+        link.send(peer, request);
         let round_started = Instant::now();
         loop {
             let remaining = REPEAT_INTERVAL.saturating_sub(round_started.elapsed());

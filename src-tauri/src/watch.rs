@@ -18,7 +18,7 @@ use tokio::{
     task::spawn_blocking,
     time::{sleep, timeout},
 };
-use wa_media::{MediaEvent, PeerState, Player};
+use wa_media::{MediaEvent, PeerState, Player, sound_output};
 
 const CONNECTION_TIMEOUT: Duration = Duration::from_secs(25);
 const FREEZE_CHECK_INTERVAL: Duration = Duration::from_secs(2);
@@ -48,7 +48,7 @@ pub async fn join_room(
     let id = state.next_id();
     let sink = open_window(&app, id).await.map_err(failure)?;
     let (events_tx, events) = mpsc::unbounded_channel();
-    let player = spawn_blocking(move || Player::new(sink, events_tx))
+    let player = spawn_blocking(move || Player::new(sink, sound_output(), events_tx))
         .await
         .map_err(failure)?;
     let connected = match player {
@@ -79,6 +79,13 @@ pub async fn join_room(
 #[tauri::command]
 pub fn leave_room(app: AppHandle) {
     close(&app);
+}
+
+#[tauri::command]
+pub fn set_volume(state: State<App>, volume: f64) {
+    if let Some(viewing) = state.viewing.lock().unwrap().as_ref() {
+        viewing.player.set_volume(volume);
+    }
 }
 
 async fn open_window(app: &AppHandle, id: u64) -> Result<gst::Element> {

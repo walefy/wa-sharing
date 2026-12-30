@@ -1,0 +1,22 @@
+.hint {
+  color: var(--muted);
+  font-size: 15px;
+}
+select {
+  width: 100%;
+  padding: 10px 12px;
+  font: inherit;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+.volume {
+  display: grid;
+  gap: 10px;
+  max-width: 340px;
+  margin-bottom: 32px;
+}
+.volume input {
+  width: 100%;
+  accent-color: var(--accent);
+}

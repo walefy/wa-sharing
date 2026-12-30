@@ -1,5 +1,5 @@
 use crate::{Events, MediaEvent};
-use gst::prelude::*;
+use gst::{glib::GString, prelude::*};
 use std::{thread, time::Duration};
 
 const STOP: &str = "stop";
@@ -22,8 +22,9 @@ pub fn log_error(error: &gst::message::Error) {
     eprintln!("gstreamer: {} ({:?})", error.error(), error.debug());
 }
 
-pub fn report_end(pipeline: &gst::Pipeline, events: Events) {
+pub fn report_end(pipeline: &gst::Pipeline, optional: &'static str, events: Events) {
     let bus = of(pipeline);
+    let pipeline = pipeline.downgrade();
     thread::spawn(move || {
         for message in bus.iter_timed(gst::ClockTime::NONE) {
             if is_stop(&message) {
@@ -31,8 +32,17 @@ pub fn report_end(pipeline: &gst::Pipeline, events: Events) {
             }
             let reason = match message.view() {
                 gst::MessageView::Eos(_) => None,
+                gst::MessageView::Latency(_) => {
+                    if let Some(pipeline) = pipeline.upgrade() {
+                        let _ = pipeline.recalculate_latency();
+                    }
+                    continue;
+                }
                 gst::MessageView::Error(error) => {
                     log_error(error);
+                    if source_within(&message, optional).is_some() {
+                        continue;
+                    }
                     Some(error.error().to_string())
                 }
                 _ => continue,
@@ -41,6 +51,17 @@ pub fn report_end(pipeline: &gst::Pipeline, events: Events) {
             return;
         }
     });
+}
+
+pub fn source_within(message: &gst::Message, bin_prefix: &str) -> Option<GString> {
+    let mut source = message.src().cloned();
+    while let Some(object) = source {
+        if object.name().starts_with(bin_prefix) {
+            return Some(object.name());
+        }
+        source = object.parent();
+    }
+    None
 }
 
 pub fn shut_down(pipeline: &gst::Pipeline) {

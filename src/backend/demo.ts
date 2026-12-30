@@ -1,4 +1,4 @@
-import type { Backend, Check, Source } from "./types";
+import type { Backend, Check, Source, SoundStatus } from "./types";
 
 const sources: Source[] = [
   { id: "s1", kind: "screen", title: "Tela 1", detail: "2560 × 1440, 165 Hz" },
@@ -14,6 +14,7 @@ const checks: Check[] = [
   { area: "Sistema", name: "Arquivos do app", level: "ok", result: "Completos" },
   { area: "Vídeo", name: "Captura de janela", level: "ok", result: "Disponível" },
   { area: "Vídeo", name: "Codificação na GPU", level: "ok", result: "H.264 em 1080p60" },
+  { area: "Som", name: "Saída de som", level: "ok", result: "Disponível" },
   { area: "Rede", name: "Serviço das salas", level: "ok", result: "6 de 6 servidores" },
   {
     area: "Rede",
@@ -33,6 +34,7 @@ const checks: Check[] = [
 
 const ROOM_OPENING_MS = 6000;
 let shareStartedAt = 0;
+let sound: SoundStatus = "off";
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -43,7 +45,12 @@ export const demo: Backend = {
     return sources;
   },
 
-  async startShare() {
+  async soundPrograms() {
+    return { automatic: false, names: ["Counter-Strike 2", "Firefox"] };
+  },
+
+  async startShare(_source, _quality, { enabled }) {
+    sound = enabled ? "on" : "off";
     await wait(500);
     shareStartedAt = Date.now();
   },
@@ -56,6 +63,7 @@ export const demo: Backend = {
       ready: Date.now() - shareStartedAt > ROOM_OPENING_MS,
       fps: 59 + Math.round(Math.random()),
       mbps: 9.4 + Math.random(),
+      sound,
       viewers: ["Bia", "Teco"],
     };
   },
@@ -68,6 +76,8 @@ export const demo: Backend = {
   },
 
   async leaveRoom() {},
+
+  async setVolume() {},
 
   async diagnose(onCheck) {
     for (const check of checks) {

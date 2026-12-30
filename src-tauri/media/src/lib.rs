@@ -10,7 +10,7 @@ mod webrtc;
 pub use codecs::{Benchmark, best_decoder, best_encoder};
 pub use gst_webrtc::WebRTCPeerConnectionState as PeerState;
 pub use host::Host;
-pub use player::Player;
+pub use player::{Player, has_sound_output, sound_output};
 pub use quality::Quality;
 
 use tokio::sync::mpsc;

@@ -3,6 +3,13 @@ import type { Check, JoinRequest, Quality, Source, SourceKind, Stats } from "./b
 export type View = "share" | "watch" | "check";
 export type JoinStep = "idle" | "searching" | "waiting";
 
+type Sound = {
+  isOn: boolean;
+  automatic: boolean;
+  programs: string[];
+  option: string;
+};
+
 type State = {
   view: View;
   accent: string;
@@ -11,6 +18,8 @@ type State = {
   sources: Source[];
   selectedId: string;
   quality: Quality;
+  sound: Sound;
+  volume: number;
   isStarting: boolean;
   isLive: boolean;
   stats: Stats | null;
@@ -32,6 +41,8 @@ export const state: State = {
   sources: [],
   selectedId: "",
   quality: { height: 1080, fps: 60 },
+  sound: { isOn: true, automatic: true, programs: [], option: "" },
+  volume: Number(localStorage.getItem("volume") ?? 100),
   isStarting: false,
   isLive: false,
   stats: null,
