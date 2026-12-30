@@ -50,7 +50,10 @@ pub fn encoder() -> Check {
     let Some(encoder) = wa_media::best_encoder() else {
         return subject.fail("Nenhuma funcionou", UPDATE_DRIVER);
     };
-    let result = format!("{}, {:.0} fps em 1080p", encoder.name, encoder.fps);
+    let mut result = format!("{}, {:.0} fps em 1080p", encoder.name, encoder.fps);
+    if !encoder.gpu && !encoder.failures.is_empty() {
+        result = format!("{result}. Falhou: {}", encoder.failures.join("; "));
+    }
     if encoder.fps < MIN_COMFORTABLE_FPS {
         subject.warn(
             result,

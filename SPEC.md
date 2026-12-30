@@ -124,7 +124,7 @@ Testado no Linux (Pop!_OS, Wayland, GPU AMD):
 Escrito, mas ainda não testado:
 
 - ajuste automático da taxa entre dois PCs reais. Na v0.1.1, Windows para Linux em redes diferentes conectou, mas com atraso enorme. Em redes simuladas com 8 Mbps de envio, ou com 2% de perda, a v0.1.1 trava e a nova fica perto de 0,12 s de atraso
-- placa de vídeo no Windows: no primeiro PC testado, o app caiu no x264
+- placa de vídeo no Windows: em um PC com RTX 4060, até a v0.1.2 o app caía no x264, porque passava ao NVENC uma opção inexistente. Corrigido, falta confirmar nesse PC
 - captura de uma janela real mudando de tamanho, depois da correção (a falha foi reproduzida e corrigida em teste automático)
 - no Windows: captura, codificação na placa de vídeo, transmitir e assistir. No GitHub Actions, sem placa de vídeo, o pacote abriu a janela e codificou pelo processador
 - transmitir e assistir pelo AppImage: ele abre e usa a placa de vídeo neste PC, e passa na autoverificação no Ubuntu 24.04 e no Fedora 45

@@ -2,6 +2,7 @@ use crate::Quality;
 use anyhow::{Context, Result, anyhow};
 use gst::prelude::*;
 use std::{
+    iter,
     sync::OnceLock,
     time::{Duration, Instant},
 };
@@ -48,7 +49,7 @@ const ENCODERS: &[Encoder] = &[
         gpu: true,
         convert: "d3d11convert",
         format: "video/x-raw(memory:D3D11Memory),format=NV12",
-        encode: "nvd3d11h264enc bitrate={kbps} gop-size={gop} rc-mode=cbr zero-reorder-delay=true",
+        encode: "nvd3d11h264enc bitrate={kbps} gop-size={gop} rc-mode=cbr zerolatency=true",
     },
     Encoder {
         name: "AMF",
@@ -91,13 +92,17 @@ const TEST_UPLOAD: &str = "";
 const TEST_UPLOAD: &str = "! d3d11upload";
 
 impl Encoder {
+    fn is_available(&self) -> bool {
+        let name = self.encode.split_whitespace().next().unwrap_or_default();
+        gst::ElementFactory::find(name).is_some()
+    }
+
     fn pipeline(&self, quality: Quality) -> String {
         let Self {
             convert, format, ..
         } = self;
         let (width, height) = (quality.width(), quality.height);
-        let encode = self
-            .encode
+        let encode = supported_options(self.encode)
             .replace("{kbps}", &quality.kbps().to_string())
             .replace("{gop}", &quality.keyframe_interval().to_string());
         format!(
@@ -108,12 +113,29 @@ impl Encoder {
     }
 }
 
+fn supported_options(encode: &str) -> String {
+    let (name, options) = encode.split_once(' ').unwrap_or((encode, ""));
+    let Ok(encoder) = gst::ElementFactory::make(name).build() else {
+        return encode.to_owned();
+    };
+    let supported = options.split_whitespace().filter(|option| {
+        option
+            .split_once('=')
+            .is_some_and(|(property, _)| encoder.has_property(property))
+    });
+    iter::once(name)
+        .chain(supported)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 #[derive(Clone, Debug)]
 pub struct Benchmark {
     index: usize,
     pub name: &'static str,
     pub gpu: bool,
     pub fps: f64,
+    pub failures: Vec<String>,
 }
 
 impl Benchmark {
@@ -126,10 +148,25 @@ pub fn best_encoder() -> Option<Benchmark> {
     static CACHE: OnceLock<Option<Benchmark>> = OnceLock::new();
     CACHE
         .get_or_init(|| {
-            ENCODERS
-                .iter()
-                .enumerate()
-                .find_map(|(index, encoder)| measure_encoder(index, encoder))
+            let mut failures = vec![];
+            for (index, encoder) in ENCODERS.iter().enumerate() {
+                if !encoder.is_available() {
+                    continue;
+                }
+                match measure_encoder(encoder) {
+                    Ok(fps) => {
+                        return Some(Benchmark {
+                            index,
+                            name: encoder.name,
+                            gpu: encoder.gpu,
+                            fps,
+                            failures,
+                        });
+                    }
+                    Err(error) => failures.push(format!("{}: {error}", encoder.name)),
+                }
+            }
+            None
         })
         .clone()
 }
@@ -145,20 +182,15 @@ pub fn best_decoder() -> Option<&'static str> {
     })
 }
 
-fn measure_encoder(index: usize, encoder: &Encoder) -> Option<Benchmark> {
+fn measure_encoder(encoder: &Encoder) -> Result<f64> {
     let quality = Quality::MAX;
     let pipeline = format!(
         "{} ! {} ! fakesink sync=false",
         test_video(BENCHMARK_FRAMES, quality),
         encoder.pipeline(quality)
     );
-    let elapsed = run_to_end(&pipeline, Duration::from_secs(12)).ok()?;
-    Some(Benchmark {
-        index,
-        name: encoder.name,
-        gpu: encoder.gpu,
-        fps: f64::from(BENCHMARK_FRAMES) / elapsed.as_secs_f64(),
-    })
+    let elapsed = run_to_end(&pipeline, Duration::from_secs(12))?;
+    Ok(f64::from(BENCHMARK_FRAMES) / elapsed.as_secs_f64())
 }
 
 fn can_decode(decoder: &str, encoder: &Benchmark) -> bool {
@@ -210,5 +242,25 @@ pub(crate) fn to_rgb(decoder: &str) -> &'static str {
         "vapostproc ! video/x-raw,format=BGRx,colorimetry=1:1:5:1"
     } else {
         "videoconvert n-threads=4 ! video/x-raw,format=BGRx"
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_option_does_not_disable_the_encoder() {
+        gst::init().unwrap();
+        let options = supported_options("x264enc bitrate={kbps} made-up=true tune=zerolatency");
+        assert_eq!(options, "x264enc bitrate={kbps} tune=zerolatency");
+    }
+
+    #[test]
+    fn every_option_exists_in_available_encoders() {
+        gst::init().unwrap();
+        for encoder in ENCODERS.iter().filter(|encoder| encoder.is_available()) {
+            assert_eq!(supported_options(encoder.encode), encoder.encode);
+        }
     }
 }

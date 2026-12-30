@@ -81,6 +81,7 @@ Cada item parece dispensável no código, mas removê-lo traz um defeito de volt
 - `player_window`: fechar só esconde a janela, que é destruída depois que o vídeo para. O vídeo só aparece quando chega o formato, porque antes disso o tamanho dele é zero.
 - `watch::shut_down` usa outra thread: parar a pipeline na principal trava o GTK.
 - `Host::offer` registra o espectador antes de esperar, para `remove` limpar tudo em caso de erro.
+- `supported_options`: as opções dos encoders mudam com a versão do GStreamer e com a placa, e uma opção desconhecida descarta o encoder inteiro. Confira os nomes no código-fonte da versão do pacote: o GitHub Actions não tem placa de vídeo para testar.
 - `accept_network_reports`: o `webrtcbin` de quem assiste omite a extensão na resposta, e sem ela os relatórios de rede não chegam.
 - `request-aux-sender`: é o único ponto em que os relatórios aparecem; o `rtpfunnel` os barra antes de chegarem ao payloader.
 - `drop_until_connected`: sem isso, quem entra recebe uns 3 s de vídeo acumulado e começa atrasado.
