@@ -28,6 +28,7 @@ App desktop P2P de compartilhamento de tela. Leia `SPEC.md` antes de mudar compo
 Interface (`src/`):
 
 - `backend/`: contrato com o núcleo (`types.ts`), versão real (`native.ts`) e de demonstração no navegador (`demo.ts`)
+- `thumbnails.ts`: carrega as miniaturas uma a uma, sem atrasar a lista
 - `state.ts`: estado; `actions.ts`: o que muda o estado; `events.ts`: cliques e campos; `render.ts`: desenha a tela
 - `views/`: HTML de cada tela; `styles/`: visual de cada tela
 
@@ -38,7 +39,7 @@ App (`src-tauri/src/`):
 - `signaling/`: lado de quem transmite (`room.rs`) e de quem assiste (`entry.rs`)
 - `sound/`: de quais programas capturar o som, um arquivo por sistema
 - `diagnose/`: verificações; nunca inclui IPs nos resultados
-- `capture/` e `player_window/`: um arquivo por sistema
+- `capture/` e `player_window/`: um arquivo por sistema; `capture/windows/thumbnail.rs`: miniaturas do seletor
 
 Vídeo (`src-tauri/media/src/`), sem depender do Tauri:
 
@@ -98,4 +99,6 @@ Cada item parece dispensável no código, mas removê-lo traz um defeito de volt
 - `use-inband-fec` no `opusdec` fica desligado: acrescenta 120 ms de atraso ao vídeo e ao som.
 - `sound::Failures`: erro numa captura de som só a desliga. Fora dali, um erro na pipeline é tratado como falha do encoder.
 - `use_clock(SystemClock)`: sem isso, a placa de som passa a ditar o relógio do vídeo.
+- `thumbnail::of_window` pula janelas travadas: o `PrintWindow` espera a resposta da janela e ficaria preso junto com ela.
+- `is_single_color`: alguns programas entregam uma imagem toda preta, e o desenho genérico informa mais.
 - `relay::Envelope`: o campo se chama `n` na rede. Mudar isso, o assunto ou a chave impede versões diferentes de se conectarem.

@@ -39,6 +39,10 @@ pub fn sources() -> Vec<Source> {
     sources
 }
 
+pub fn thumbnail(_source: &str) -> Option<Vec<u8>> {
+    None
+}
+
 fn source(id: &str, kind: SourceKind, title: &str, detail: &str) -> Source {
     Source {
         id: id.into(),

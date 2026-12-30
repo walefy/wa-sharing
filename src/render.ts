@@ -4,7 +4,7 @@ import { state, type View } from "./state";
 import { diagnosis } from "./views/diagnosis";
 import { live } from "./views/live";
 import { navigation } from "./views/navigation";
-import { sourcePicker } from "./views/source-picker";
+import { preview, sourcePicker } from "./views/source-picker";
 import { watch } from "./views/watch";
 
 const NOTICE_DURATION_MS = 4000;
@@ -29,6 +29,12 @@ export function render() {
 
 export function renderIfViewing(view: View) {
   if (state.view === view) render();
+}
+
+export function showThumbnail(sourceId: string) {
+  const source = state.sources.find(({ id }) => id === sourceId);
+  const current = app.querySelector(`[data-source="${sourceId}"] .thumb`);
+  if (source && current) current.outerHTML = preview(source);
 }
 
 let noticeTimer = 0;

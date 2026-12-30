@@ -1,6 +1,7 @@
 import type { Quality, Source, SourceKind } from "../backend";
 import { disabledIf, each, escapeHtml } from "../html";
 import { selectedSource, state } from "../state";
+import { thumbnailUrl } from "../thumbnails";
 import { soundSetup } from "./sound-setup";
 
 export const sourcePicker = () => `
@@ -42,11 +43,17 @@ export const sourcePicker = () => `
 const kindButton = (kind: SourceKind, label: string) => `
   <button data-kind="${kind}" aria-pressed="${state.sourceKind === kind}">${label}</button>`;
 
-const sourceButton = ({ id, kind, title, detail }: Source) => `
-  <button class="source" data-source="${id}" aria-pressed="${id === state.selectedId}">
-    <span class="thumb ${kind}"><i></i></span>
-    <strong>${escapeHtml(title)}</strong>
-    <small>${escapeHtml(detail)}</small>
+export function preview({ id, kind }: Source) {
+  const url = thumbnailUrl(id);
+  const content = url ? `<img src="${url}" alt="" decoding="sync">` : "<i></i>";
+  return `<span class="thumb ${kind}">${content}</span>`;
+}
+
+const sourceButton = (source: Source) => `
+  <button class="source" data-source="${source.id}" aria-pressed="${source.id === state.selectedId}">
+    ${preview(source)}
+    <strong>${escapeHtml(source.title)}</strong>
+    <small>${escapeHtml(source.detail)}</small>
   </button>`;
 
 const qualityButton = (setting: keyof Quality, value: number, label: string) => `

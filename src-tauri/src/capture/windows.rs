@@ -1,5 +1,8 @@
+mod thumbnail;
+
 use super::{Source, SourceKind};
 use anyhow::{Context, Result};
+use std::ffi::c_void;
 use windows::{
     Win32::{
         Foundation::{CloseHandle, HWND, LPARAM, RECT},
@@ -103,13 +106,24 @@ fn window_title(window: HWND) -> Option<String> {
     (length > 0).then(|| String::from_utf16_lossy(&text[..length]))
 }
 
+pub fn thumbnail(source: &str) -> Option<Vec<u8>> {
+    if let Some(window) = handle_after('w', source) {
+        return thumbnail::of_window(HWND(window));
+    }
+    thumbnail::of_monitor(HMONITOR(handle_after('m', source)?))
+}
+
+fn handle_after(prefix: char, source: &str) -> Option<*mut c_void> {
+    let handle: usize = source.strip_prefix(prefix)?.parse().ok()?;
+    Some(handle as *mut c_void)
+}
+
 pub fn is_window(source: &str) -> bool {
     source.starts_with('w')
 }
 
 pub fn window_process(source: &str) -> Option<u32> {
-    let handle: usize = source.strip_prefix('w')?.parse().ok()?;
-    let id = process_id(HWND(handle as *mut _));
+    let id = process_id(HWND(handle_after('w', source)?));
     (id != 0).then_some(id)
 }
 

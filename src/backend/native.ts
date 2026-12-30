@@ -5,6 +5,12 @@ import type { Backend, Check } from "./types";
 export const native: Backend = {
   isDemo: false,
   sources: () => invoke("sources"),
+
+  async thumbnail(source) {
+    const image = await invoke<ArrayBuffer>("thumbnail", { source });
+    return image.byteLength > 0 ? new Blob([image], { type: "image/bmp" }) : null;
+  },
+
   soundPrograms: () => invoke("sound_programs"),
   startShare: (source, quality, sound) => invoke("start_share", { source, quality, sound }),
   stopShare: () => invoke("stop_share"),

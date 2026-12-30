@@ -2,6 +2,7 @@ import { backend, type JoinRequest } from "./backend";
 import { notify, render, renderIfViewing } from "./render";
 import { soundChoice } from "./sound";
 import { state } from "./state";
+import { loadThumbnails } from "./thumbnails";
 
 const REQUEST_LIFETIME_MS = 75_000;
 
@@ -11,7 +12,9 @@ export async function loadSources() {
   state.sources = await backend.sources();
   const isStillAvailable = state.sources.some((source) => source.id === state.selectedId);
   if (!state.isLive && !isStillAvailable) state.selectedId = "";
-  if (!state.isStarting) renderIfViewing("share");
+  if (state.isStarting) return;
+  renderIfViewing("share");
+  if (!state.isLive) loadThumbnails();
 }
 
 export async function loadSoundPrograms() {

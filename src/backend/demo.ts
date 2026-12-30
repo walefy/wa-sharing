@@ -6,7 +6,7 @@ const sources: Source[] = [
   { id: "w1", kind: "window", title: "Counter-Strike 2", detail: "cs2.exe" },
   { id: "w2", kind: "window", title: "Clipe da final - VLC", detail: "vlc.exe" },
   { id: "w3", kind: "window", title: "Firefox", detail: "firefox.exe" },
-  { id: "w4", kind: "window", title: "OBS Studio", detail: "obs64.exe" },
+  { id: "w4", kind: "window", title: "OBS Studio", detail: "obs64.exe, minimizada" },
 ];
 
 const checks: Check[] = [
@@ -36,13 +36,35 @@ const ROOM_OPENING_MS = 6000;
 let shareStartedAt = 0;
 let sound: SoundStatus = "off";
 
+const MINIMIZED_WINDOW = "w4";
+
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function drawThumbnail(sourceId: string) {
+  const canvas = document.createElement("canvas");
+  const isNarrow = sourceId === "w3";
+  canvas.width = isNarrow ? 200 : 480;
+  canvas.height = 270;
+  const context = canvas.getContext("2d")!;
+  const hue = sourceId.charCodeAt(1) * 70;
+  context.fillStyle = `hsl(${hue} 35% 30%)`;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = `hsl(${hue} 45% 60%)`;
+  context.fillRect(20, 24, canvas.width / 3, 24);
+  context.fillRect(20, 70, canvas.width - 40, 170);
+  return new Promise<Blob | null>((resolve) => canvas.toBlob(resolve));
+}
 
 export const demo: Backend = {
   isDemo: true,
 
   async sources() {
     return sources;
+  },
+
+  async thumbnail(sourceId) {
+    await wait(120);
+    return sourceId === MINIMIZED_WINDOW ? null : drawThumbnail(sourceId);
   },
 
   async soundPrograms() {

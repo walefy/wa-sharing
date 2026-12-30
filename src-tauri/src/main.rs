@@ -13,18 +13,33 @@ mod state;
 mod watch;
 
 use state::App;
-use tauri::{Manager, Window, WindowEvent, ipc::Channel};
+use std::time::Duration;
+use tauri::{
+    Manager, Window, WindowEvent,
+    ipc::{Channel, Response},
+};
+use tokio::{task::spawn_blocking, time::timeout};
+
+const THUMBNAIL_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[tauri::command]
 async fn sources() -> Vec<capture::Source> {
-    tokio::task::spawn_blocking(capture::sources)
-        .await
-        .unwrap_or_default()
+    spawn_blocking(capture::sources).await.unwrap_or_default()
+}
+
+#[tauri::command]
+async fn thumbnail(source: String) -> Response {
+    let drawing = spawn_blocking(move || capture::thumbnail(&source));
+    let image = match timeout(THUMBNAIL_TIMEOUT, drawing).await {
+        Ok(Ok(Some(image))) => image,
+        _ => vec![],
+    };
+    Response::new(image)
 }
 
 #[tauri::command]
 async fn sound_programs() -> Option<sound::Programs> {
-    tokio::task::spawn_blocking(sound::programs).await.ok()
+    spawn_blocking(sound::programs).await.ok()
 }
 
 #[tauri::command]
@@ -56,6 +71,7 @@ fn main() {
         .manage(App::default())
         .invoke_handler(tauri::generate_handler![
             sources,
+            thumbnail,
             sound_programs,
             diagnose,
             share::start_share,

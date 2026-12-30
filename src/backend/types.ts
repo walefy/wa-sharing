@@ -58,6 +58,7 @@ export type Events = {
 export interface Backend {
   isDemo: boolean;
   sources(): Promise<Source[]>;
+  thumbnail(sourceId: string): Promise<Blob | null>;
   soundPrograms(): Promise<SoundPrograms | null>;
   startShare(sourceId: string, quality: Quality, sound: SoundChoice): Promise<void>;
   stopShare(): Promise<void>;

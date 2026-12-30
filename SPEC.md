@@ -36,7 +36,8 @@ O vídeo é codificado uma vez e enviado a todos. A sinalização fica isolada (
 
 ### Captura
 
-- Seletor com abas Janelas e Telas, com miniatura e nome.
+- Seletor com abas Janelas e Telas, com miniatura e nome. As miniaturas existem só no Windows, porque no Linux quem mostra as janelas é o sistema. Elas são refeitas quando o usuário volta ao app e nunca saem do PC.
+- Janela minimizada, travada ou que o Windows entrega em branco fica com um desenho genérico.
 - Ao escolher uma janela, só o conteúdo dela é transmitido, mesmo atrás de outras.
 - Janela minimizada: avisar que a transmissão está pausada.
 - Janela redimensionada: ajustar sem derrubar. Janela fechada: encerrar.
@@ -134,6 +135,7 @@ Escrito, mas ainda não testado:
 
 - ajuste automático da taxa entre dois PCs reais. Na v0.1.1, Windows para Linux em redes diferentes conectou, mas com atraso enorme. Em redes simuladas com 8 Mbps de envio, ou com 2% de perda, a v0.1.1 trava e a nova fica perto de 0,12 s de atraso
 - placa de vídeo no Windows: em um PC com RTX 4060, até a v0.1.2 o app caía no x264, porque passava ao NVENC uma opção inexistente. Corrigido, falta confirmar nesse PC
+- miniaturas no seletor em um PC com Windows. No Wine, com janelas de teste, as cores e a posição saíram certas, inclusive com a janela atrás de outra
 - som no Windows: captura por programa, exclusão do Discord e reprodução
 - som entre dois PCs reais e durante uma call
 - captura de uma janela real mudando de tamanho, depois da correção (a falha foi reproduzida e corrigida em teste automático)
@@ -142,7 +144,6 @@ Escrito, mas ainda não testado:
 
 Falta na etapa 1:
 
-- miniaturas no seletor do Windows
 - aviso de janela minimizada
 - reduzir os 5 a 6 s entre o pedido e a conexão
 - medir GPU e latência, e a CPU com espectadores
