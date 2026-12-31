@@ -45,6 +45,12 @@ O vídeo é codificado uma vez e enviado a todos. A sinalização fica isolada (
 - Jogo em tela cheia exclusiva pode falhar; orientar a usar janela sem bordas ou a tela toda.
 - No Wayland, quem mostra o seletor é o sistema.
 
+### Nitidez
+
+- Cinco níveis de taxa máxima: Normal, Bom, Alto, Extremo e "Você realmente precisa disso?". Em 1080p60 são 10, 20, 30, 40 e 50 Mbps. Nas outras qualidades, o Normal é menor (1080p30: 6,5; 720p60: 6; 720p30: 4) e os níveis são múltiplos dele.
+- O app mostra quanto cada pessoa assistindo gasta do upload. O padrão é Normal.
+- O nível é um limite: a taxa baixa sozinha quando a internet não aguenta.
+
 ### Trocar sem parar
 
 - "Trocar janela ou tela" muda a captura durante a transmissão. A sala, o código e quem assiste continuam.
@@ -134,7 +140,7 @@ Roda ao abrir, sem travar a interface, e pelo botão "Rodar diagnóstico".
 ## Riscos
 
 - **NAT/CGNAT:** alguns pares não conectam direto. Saídas: relay (TURN) ou Tailscale.
-- **Upload:** 8 a 12 Mbps por espectador em 1080p60, com ajuste automático entre 1 e 10 Mbps. Como há um só encoder, a taxa segue o espectador com a pior conexão.
+- **Upload:** em 1080p60, até 10 Mbps por espectador no nível Normal e até 50 no maior, com ajuste automático a partir de 1 Mbps. Como há um só encoder, a taxa segue o espectador com a pior conexão.
 - **Relays públicos:** mantidos por terceiros, sem garantia. O app usa 6 ao mesmo tempo e basta 1 em comum. Eles veem os IPs de quem conecta e os horários, mas não o conteúdo nem o código.
 - **Código da sala:** quem tem o código participa do mesmo canal cifrado. Ele só deve ser enviado a quem vai assistir.
 - **Identidade:** quem copiar o arquivo `contacts.json` se passa pelo dono e entra nas salas dos amigos dele.
@@ -162,6 +168,9 @@ Testado no Linux (Pop!_OS, Wayland, GPU AMD):
 - som e vídeo com cerca de 10 ms de diferença e 0,12 s de atraso em redes simuladas, inclusive com 2% de perda. A saída de som real acrescenta cerca de 60 ms aos dois
 - dois apps completos pelos relays reais: "Aceitar sempre", troca ao vivo sem derrubar quem assiste, volta cerca de 2 s depois que o app de quem transmitia, congelado por 9 s, respondeu de novo, e entrada na sala seguinte só com "Assistir"
 - troca de captura em cerca de 0,15 s
+- início do som: até a 0.1.6, em algumas transmissões ele não começava e ninguém conseguia entrar. Corrigido, sem repetir em 132 partidas
+- 1080p60 a 50 Mbps para 1 espectador, sem perder quadros. Quem entra chega a essa taxa em cerca de 14 s
+- nitidez acima do que a rede aguenta, em redes simuladas de 8 a 40 Mbps: a taxa se acomoda abaixo do limite. Ao encostar nele pela primeira vez, a imagem pode parar por até 2 s
 - atualização completa: uma cópia marcada como 0.1.4 baixou a 0.1.5 publicada, trocou o arquivo e reabriu
 - diagnóstico, menos os itens abaixo
 
@@ -171,6 +180,7 @@ Escrito, mas ainda não testado:
 - placa de vídeo no Windows: em um PC com RTX 4060, até a v0.1.2 o app caía no x264, porque passava ao NVENC uma opção inexistente. Corrigido, falta confirmar nesse PC
 - miniaturas no seletor em um PC com Windows. No Wine, com janelas de teste, as cores e a posição saíram certas, inclusive com a janela atrás de outra
 - atualização no Windows: a verificação do pacote no GitHub Actions troca os arquivos com o app em uso
+- nitidez acima de 10 Mbps no Windows e entre dois PCs
 - troca de janela ao vivo e reconexão no Windows, e reconexão entre dois PCs em redes diferentes
 - exclusão do Discord no Windows: até a 0.1.5 o app podia excluir um processo auxiliar no lugar do principal, e a voz da call vazava. Corrigido, falta confirmar em um PC com Windows
 - som no Windows: captura por programa, exclusão do Discord e reprodução

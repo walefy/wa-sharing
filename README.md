@@ -67,7 +67,7 @@ Abram a tela "Diagnóstico" nos dois PCs e vejam os avisos. Se a internet dos do
 <summary><b>A imagem está ruim ou travando</b></summary>
 <br>
 
-Cada pessoa assistindo usa até uns 10 Mbps do upload de quem transmite. Tente 720p, 30 quadros por segundo ou menos gente na sala.
+Se a imagem borra em cenas com muito movimento e o upload de quem transmite tem folga, aumente a "Nitidez". Se trava, faça o contrário: diminua a nitidez, use 720p ou chame menos gente. Cada pessoa assistindo gasta a sua parte do upload: na nitidez normal, até uns 10 Mbps.
 
 </details>
 

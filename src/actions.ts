@@ -1,6 +1,7 @@
 import { backend, type Decision, type Destination, type JoinRequest } from "./backend";
 import { loadFriends } from "./friends";
 import { notify, refreshLive, render, renderIfViewing } from "./render";
+import { chosenQuality } from "./quality";
 import { soundChoice } from "./sound";
 import { isChoosingSource, isOnAir, selectedSource, state } from "./state";
 import { loadThumbnails } from "./thumbnails";
@@ -37,7 +38,7 @@ export async function startShare() {
   state.isStarting = true;
   render();
   try {
-    await backend.startShare(state.selectedId, state.quality, soundChoice(), state.name);
+    await backend.startShare(state.selectedId, chosenQuality(), soundChoice(), state.name);
     state.isLive = true;
     rememberOnAir();
     state.stats = await backend.stats();

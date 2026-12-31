@@ -1,3 +1,4 @@
+mod recovery;
 mod sound;
 
 use crate::{Events, MediaEvent, arrivals::Arrivals, best_decoder, bus, codecs::to_rgb, webrtc};
@@ -12,6 +13,7 @@ use std::{
     time::Duration,
 };
 
+use recovery::ask_again_for_a_full_image;
 pub use sound::{is_available as has_sound_output, output as sound_output};
 
 const WAYLAND_SINK: &str = "gtkwaylandsink";
@@ -241,7 +243,10 @@ fn connect_sink(
     chain.link(sink)?;
     sink.sync_state_with_parent()?;
     chain.sync_state_with_parent()?;
-    pad.link(&chain.static_pad("sink").context("pad")?)?;
+    let packets = chain.static_pad("sink").context("pad")?;
+    let frames = chain.by_name("frames").context("quadros")?;
+    ask_again_for_a_full_image(&packets, &frames)?;
+    pad.link(&packets)?;
     Ok(())
 }
 
@@ -255,7 +260,7 @@ fn decoding_pipeline(sink: &gst::Element, decoder: &str) -> String {
         decoder.to_owned()
     };
     format!(
-        "rtph264depay request-keyframe=true wait-for-keyframe=true ! h264parse ! {decode} \
+        "rtph264depay name=frames request-keyframe=true wait-for-keyframe=true ! h264parse ! {decode} \
          ! queue max-size-buffers=3 max-size-bytes=0 max-size-time=0"
     )
 }

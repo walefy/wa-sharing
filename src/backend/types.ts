@@ -10,6 +10,7 @@ export type Source = {
 export type Quality = {
   height: 720 | 1080;
   fps: 30 | 60;
+  kbps: number;
 };
 
 export type SoundChoice = {

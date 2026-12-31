@@ -29,6 +29,8 @@ App desktop P2P de compartilhamento de tela. Leia `SPEC.md` antes de mudar compo
 Interface (`src/`):
 
 - `backend/`: contrato com o núcleo (`types.ts`), versão real (`native.ts`) e de demonstração no navegador (`demo.ts`)
+- `quality.ts`: níveis de nitidez e a taxa de cada um
+- `platform.ts`: em qual sistema o app está, para textos que mudam entre Windows e Linux
 - `thumbnails.ts`: carrega as miniaturas uma a uma, sem atrasar a lista
 - `friends.ts`: amigos salvos; `update.ts`: atualização do app
 - `state.ts`: estado; `actions.ts`: o que muda o estado; `events.ts`: cliques e campos; `render.ts`: desenha a tela
@@ -48,9 +50,9 @@ App (`src-tauri/src/`):
 Vídeo (`src-tauri/media/src/`), sem depender do Tauri:
 
 - `host.rs` e `host/`: captura, encoder e espectadores; `host/sound.rs`: mistura e codifica o som; `host/track.rs`: envia vídeo ou som a um espectador
-- `player.rs`: quem assiste; `player/sound.rs`: toca o som
+- `player.rs`: quem assiste; `player/sound.rs`: toca o som; `player/recovery.rs`: pede de novo a imagem completa
 - `arrivals.rs`: há quanto tempo nada chega da rede
-- `codecs.rs`: escolha de encoder e decoder; `webrtc.rs`: negociação; `stun.rs`: endereço público; `congestion.rs`: cálculo da taxa; `host/bitrate.rs`: aplica a taxa no encoder
+- `codecs.rs`: escolha de encoder e decoder; `webrtc.rs`: negociação; `stun.rs`: endereço público; `congestion.rs`: cálculo da taxa; `host/bitrate.rs`: aplica a taxa no encoder; `host/pacing.rs`: espalha os pacotes de cada quadro
 
 ## Estilo
 
@@ -99,10 +101,14 @@ Cada item parece dispensável no código, mas removê-lo traz um defeito de volt
 - `supported_options`: as opções dos encoders mudam com a versão do GStreamer e com a placa, e uma opção desconhecida descarta o encoder inteiro. Confira os nomes no código-fonte da versão do pacote: o GitHub Actions não tem placa de vídeo para testar.
 - `accept_network_reports`: o `webrtcbin` de quem assiste omite a extensão na resposta, e sem ela os relatórios de rede não chegam.
 - `request-aux-sender`: é o único ponto em que os relatórios aparecem; o `rtpfunnel` os barra antes de chegarem ao payloader.
+- `spread_packets`: enviar um quadro de uma vez estoura a fila da rede acima de uns 20 Mbps, e a perda aparece sem o atraso subir. O `identity` está ali para separar as listas de pacotes.
+- `has_standing_queue`: reage a uma fila pequena que não some. Esperar um atraso maior deixa os pacotes se perderem antes.
+- `ask_again_for_a_full_image`: o `rtph264depay` pede uma vez só. Se o pedido ou a imagem se perde, o vídeo fica parado até a próxima imagem completa.
 - `drop_until_connected`: sem isso, quem entra recebe uns 3 s de vídeo acumulado e começa atrasado.
 - `request_only_missing_packets`: com `rtx-next-seqnum` ligado, uma pausa na captura é tratada como perda e o vídeo trava.
 - `show_late_frames`: por padrão, a saída de vídeo descarta quadros atrasados e a imagem congela.
 - `audiotestsrc wave=silence` na entrada do misturador: mantém o som fluindo quando nada toca. Sem ele, a oferta para o espectador fica esperando.
+- `ignore_silent_inputs_once_started`: com `ignore-inactive-pads` ligado desde o início, o misturador às vezes encerra antes de o relógio começar, e ninguém consegue entrar na sala. Só o segundo bloco da fonte de silêncio garante que ele já recebeu som.
 - `main_call_process`: o Discord abre processos auxiliares com outros nomes. O principal é o que tem mais descendentes, e só a exclusão dele alcança o processo que toca a voz.
 - `node.dont-reconnect` e `node.dont-fallback`: sem eles, o PipeWire pode ligar a captura ao microfone quando o programa fecha.
 - `use-inband-fec` no `opusdec` fica desligado: acrescenta 120 ms de atraso ao vídeo e ao som.

@@ -4457,7 +4457,7 @@ dependencies = [
 
 [[package]]
 name = "wa-media"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "anyhow",
  "gstreamer",
@@ -4471,7 +4471,7 @@ dependencies = [
 
 [[package]]
 name = "wa-sharing"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "anyhow",
  "ashpd",

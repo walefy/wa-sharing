@@ -90,3 +90,10 @@ header {
 .thumb.window i {
   border-top-width: 10px;
 }
+.sharpness button {
+  padding-inline: 4px;
+}
+.setup .hint strong {
+  display: block;
+  color: var(--text);
+}

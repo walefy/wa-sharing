@@ -1,5 +1,6 @@
-import type { Quality, Source, SourceKind } from "../backend";
+import type { Source, SourceKind } from "../backend";
 import { disabledIf, each, escapeHtml, when } from "../html";
+import { sharpnessKbps, sharpnessNames } from "../quality";
 import { selectedSource, state } from "../state";
 import { thumbnailUrl } from "../thumbnails";
 import { friendsAllowed } from "./friends";
@@ -44,7 +45,22 @@ const qualitySetup = () => `
         ${qualityButton("fps", 30, "30")}
         ${qualityButton("fps", 60, "60")}
       </div>
+    </div>
+    <div class="field">
+      <span>Nitidez, em Mbps</span>
+      <div class="switch sharpness" role="group" aria-label="Nitidez, em Mbps">
+        ${each(sharpnessNames, sharpnessButton)}
+      </div>
+      <p class="hint">
+        <strong>${sharpnessNames[state.sharpness]}</strong>
+        Usa até ${mbps(state.sharpness)} Mbps do seu upload por pessoa assistindo.
+      </p>
     </div>`;
+
+const mbps = (level: number) => (sharpnessKbps(level) / 1000).toLocaleString("pt-BR");
+
+const sharpnessButton = (name: string, level: number) => `
+  <button data-sharpness="${level}" aria-pressed="${state.sharpness === level}" title="${name}">${mbps(level)}</button>`;
 
 const hostName = () => `
   <div class="field">
@@ -68,7 +84,7 @@ const sourceButton = (source: Source) => `
     <small>${escapeHtml(source.detail)}</small>
   </button>`;
 
-const qualityButton = (setting: keyof Quality, value: number, label: string) => `
+const qualityButton = (setting: keyof typeof state.quality, value: number, label: string) => `
   <button data-${setting}="${value}" aria-pressed="${state.quality[setting] === value}">${label}</button>`;
 
 const switching = () => `

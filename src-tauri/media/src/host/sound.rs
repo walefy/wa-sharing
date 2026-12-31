@@ -3,10 +3,14 @@ use anyhow::{Context, Result};
 use gst::{glib::GString, prelude::*};
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 const MIXER: &str = "sound-mixer";
+const SILENCE_INPUT: &str = "sink_0";
 const OUTPUT: &str = "sound-out";
 const INPUT_PREFIX: &str = "sound-input";
 const FORMAT: &str = "audio/x-raw,format=F32LE,layout=interleaved,rate=48000,channels=2";
@@ -31,7 +35,6 @@ pub fn description() -> String {
     format!(
         "audiotestsrc is-live=true wave=silence samplesperbuffer=480 ! {FORMAT} \
          ! audiomixer name={MIXER} latency=20000000 output-buffer-duration=10000000 \
-           ignore-inactive-pads=true \
          ! {FORMAT} ! audioconvert ! audio/x-raw,format=S16LE \
          ! opusenc bitrate=128000 bitrate-type=constrained-vbr frame-size=10 \
          ! tee name={OUTPUT} allow-not-linked=true"
@@ -40,9 +43,11 @@ pub fn description() -> String {
 
 impl Sound {
     pub fn of(pipeline: &gst::Pipeline) -> Option<Self> {
+        let mixer = pipeline.by_name(MIXER)?;
+        ignore_silent_inputs_once_started(&mixer)?;
         Some(Self {
             pipeline: pipeline.clone(),
-            mixer: pipeline.by_name(MIXER)?,
+            mixer,
             tee: pipeline.by_name(OUTPUT)?,
             inputs: Mutex::default(),
             failures: Failures::default(),
@@ -106,6 +111,22 @@ impl Sound {
         self.mixer.release_request_pad(&input.mixer_pad);
         self.failures.forget(&input.bin.name());
     }
+}
+
+fn ignore_silent_inputs_once_started(mixer: &gst::Element) -> Option<()> {
+    let silence = mixer.static_pad(SILENCE_INPUT)?;
+    let mixer = mixer.downgrade();
+    let first_was_queued = AtomicBool::new(false);
+    silence.add_probe(gst::PadProbeType::BUFFER, move |_, _| {
+        if !first_was_queued.swap(true, Ordering::Relaxed) {
+            return gst::PadProbeReturn::Ok;
+        }
+        if let Some(mixer) = mixer.upgrade() {
+            mixer.set_property("ignore-inactive-pads", true);
+        }
+        gst::PadProbeReturn::Remove
+    })?;
+    Some(())
 }
 
 fn start(input: &Input) -> Result<()> {

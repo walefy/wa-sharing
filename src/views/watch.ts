@@ -1,5 +1,6 @@
 import { disabledIf, escapeHtml, when } from "../html";
 import { friendsToWatch } from "./friends";
+import { isWindows } from "../platform";
 import { type JoinStep, state } from "../state";
 
 const joinLabels: Record<JoinStep, string> = {
@@ -10,7 +11,10 @@ const joinLabels: Record<JoinStep, string> = {
 
 export const watch = () => (state.isWatching ? watching() : joinForm());
 
-const watchingText = "O vídeo abriu em outra janela. Dê dois cliques nele para usar a tela cheia.";
+const fullscreenTip = isWindows
+  ? "Para usar a tela cheia, clique nele e aperte Alt+Enter."
+  : "Dê dois cliques nele para usar a tela cheia.";
+const watchingText = `O vídeo abriu em outra janela. ${fullscreenTip}`;
 const reconnectingText = "A conexão caiu. O app tenta voltar por um minuto, sem pedir entrada de novo.";
 
 const watching = () => `

@@ -103,7 +103,7 @@ impl Encoder {
         } = self;
         let (width, height) = (quality.width(), quality.height);
         let encode = supported_options(self.encode)
-            .replace("{kbps}", &quality.kbps().to_string())
+            .replace("{kbps}", &quality.kbps.to_string())
             .replace("{gop}", &quality.keyframe_interval().to_string());
         format!(
             "{convert} add-borders=true \
@@ -183,7 +183,7 @@ pub fn best_decoder() -> Option<&'static str> {
 }
 
 fn measure_encoder(encoder: &Encoder) -> Result<f64> {
-    let quality = Quality::MAX;
+    let quality = Quality::STANDARD;
     let pipeline = format!(
         "{} ! {} ! fakesink sync=false",
         test_video(BENCHMARK_FRAMES, quality),
@@ -197,6 +197,7 @@ fn can_decode(decoder: &str, encoder: &Benchmark) -> bool {
     let quality = Quality {
         height: 720,
         fps: 30,
+        ..Quality::STANDARD
     };
     let pipeline = format!(
         "{} ! {} ! h264parse ! {decoder} ! fakesink sync=false",

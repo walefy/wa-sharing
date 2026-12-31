@@ -85,7 +85,7 @@ fn open_room(
     let source = "videotestsrc is-live=true \
                   ! video/x-raw,format=NV12,width=1920,height=1080,framerate=60/1";
     let (events, _) = unbounded_channel();
-    let host = Arc::new(Host::start(source, Quality::MAX, events).unwrap());
+    let host = Arc::new(Host::start(source, Quality::STANDARD, events).unwrap());
     let (requests_tx, requests) = unbounded_channel();
     let room = Room::open_on(relays, host.clone(), contacts.clone(), "Teco", requests_tx).unwrap();
     (host, room, requests)

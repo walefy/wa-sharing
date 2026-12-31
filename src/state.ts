@@ -28,7 +28,8 @@ type State = {
   sourceKind: SourceKind;
   sources: Source[];
   selectedId: string;
-  quality: Quality;
+  quality: Omit<Quality, "kbps">;
+  sharpness: number;
   sound: Sound;
   volume: number;
   isStarting: boolean;
@@ -58,6 +59,7 @@ export const state: State = {
   sources: [],
   selectedId: "",
   quality: { height: 1080, fps: 60 },
+  sharpness: 0,
   sound: { isOn: true, automatic: true, programs: [], option: "" },
   volume: Number(localStorage.getItem("volume") ?? 100),
   isStarting: false,

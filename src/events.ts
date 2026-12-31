@@ -49,6 +49,7 @@ const buttonsByData: Record<string, Handler> = {
   source: changing((id) => (state.selectedId = id)),
   height: changing((height) => (state.quality.height = Number(height) as Quality["height"])),
   fps: changing((fps) => (state.quality.fps = Number(fps) as Quality["fps"])),
+  sharpness: changing((level) => (state.sharpness = Number(level))),
   sound: changingSound((value) => (state.sound.isOn = value === "on")),
   kind: changing((kind) => {
     state.sourceKind = kind as SourceKind;

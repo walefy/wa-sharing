@@ -1,5 +1,6 @@
 mod bitrate;
 mod capture;
+mod pacing;
 mod sound;
 #[cfg(all(test, target_os = "linux"))]
 mod tests;

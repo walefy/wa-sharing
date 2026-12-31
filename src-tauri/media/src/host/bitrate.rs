@@ -35,8 +35,8 @@ impl Bitrate {
     pub fn new(encoder: gst::Element, quality: Quality) -> Self {
         let shared = Shared {
             encoder,
-            max_kbps: quality.kbps(),
-            applied_kbps: quality.kbps(),
+            max_kbps: quality.kbps,
+            applied_kbps: quality.kbps,
             viewers: HashMap::new(),
         };
         let bitrate = Self {
@@ -44,6 +44,10 @@ impl Bitrate {
         };
         bitrate.shared.lock().unwrap().follow_slowest_viewer();
         bitrate
+    }
+
+    pub fn kbps(&self) -> u32 {
+        self.shared.lock().unwrap().applied_kbps
     }
 
     pub fn add(&self, id: u64) {

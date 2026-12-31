@@ -1,3 +1,4 @@
+use super::{bitrate::Bitrate, pacing::spread_packets};
 use crate::webrtc;
 use anyhow::{Context, Result};
 use gst::prelude::*;
@@ -5,7 +6,7 @@ use std::{sync::mpsc::channel, time::Duration};
 
 const UNLINK_TIMEOUT: Duration = Duration::from_secs(1);
 const VIDEO_QUEUE: &str =
-    "queue leaky=downstream max-size-buffers=30 max-size-bytes=0 max-size-time=0";
+    "queue name=frames leaky=downstream max-size-buffers=30 max-size-bytes=0 max-size-time=0";
 const SOUND_QUEUE: &str =
     "queue leaky=downstream max-size-buffers=20 max-size-bytes=0 max-size-time=0";
 
@@ -18,7 +19,12 @@ pub struct Track {
 }
 
 impl Track {
-    pub fn video(tee: &gst::Element, bin: &gst::Bin, webrtc: &gst::Element) -> Result<Self> {
+    pub fn video(
+        tee: &gst::Element,
+        bin: &gst::Bin,
+        webrtc: &gst::Element,
+        bitrate: &Bitrate,
+    ) -> Result<Self> {
         let caps = gst::Caps::builder("application/x-rtp")
             .field("media", "video")
             .field("encoding-name", "H264")
@@ -32,13 +38,17 @@ impl Track {
             .build();
         let payloader =
             "rtph264pay aggregate-mode=zero-latency pt=96 mtu=1200 auto-header-extension=true";
-        Self::new(
+        let track = Self::new(
             tee,
             bin,
             webrtc,
-            &format!("{VIDEO_QUEUE} ! {payloader}"),
+            &format!("{VIDEO_QUEUE} ! {payloader} ! identity name=packets"),
             &caps,
-        )
+        )?;
+        let packets = bin.by_name("packets").context("pacotes")?;
+        let frames = bin.by_name("frames").context("quadros")?;
+        spread_packets(&packets, &frames, bitrate.clone())?;
+        Ok(track)
     }
 
     pub fn sound(tee: &gst::Element, bin: &gst::Bin, webrtc: &gst::Element) -> Result<Self> {

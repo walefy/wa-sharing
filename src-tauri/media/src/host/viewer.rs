@@ -43,7 +43,7 @@ impl Viewer {
         let arrivals = Arrivals::watch(&webrtc);
         let bin = gst::Bin::new();
         bin.add(&webrtc)?;
-        let mut tracks = vec![Track::video(video, &bin, &webrtc)?];
+        let mut tracks = vec![Track::video(video, &bin, &webrtc, bitrate)?];
         if let Some(sound) = sound {
             tracks.push(Track::sound(sound, &bin, &webrtc)?);
         }

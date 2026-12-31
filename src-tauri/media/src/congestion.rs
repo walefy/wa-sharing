@@ -6,13 +6,17 @@ const CLOCK_JUMP_MS: f64 = 10_000.0;
 
 const HIGH_DELAY_MS: f64 = 60.0;
 const SEVERE_DELAY_MS: f64 = 300.0;
-const LOW_DELAY_MS: f64 = 30.0;
+const STANDING_DELAY_MS: f64 = 20.0;
+const STANDING_TIME: Duration = Duration::from_millis(150);
+const LOW_DELAY_MS: f64 = 15.0;
+const OVERFLOW_DELAY_MS: f64 = 15.0;
 const HIGH_LOSS: f64 = 0.10;
 const LOW_LOSS: f64 = 0.03;
 
 const REDUCTION_INTERVAL: Duration = Duration::from_millis(400);
 const CALM_BEFORE_GROWTH: Duration = Duration::from_millis(1500);
 const GROWTH_INTERVAL: Duration = Duration::from_millis(500);
+const FIRST_GROWTH: f64 = 1.10;
 const GROWTH: f64 = 1.06;
 const CAREFUL_GROWTH: f64 = 1.005;
 const NEAR_CEILING: f64 = 0.88;
@@ -34,6 +38,7 @@ pub struct RateControl {
     ceiling: Option<f64>,
     recent: VecDeque<Packet>,
     baseline: Baseline,
+    queued_since: Option<Duration>,
     last_reduction: Duration,
     last_growth: Duration,
 }
@@ -46,6 +51,7 @@ impl RateControl {
             ceiling: None,
             recent: VecDeque::new(),
             baseline: Baseline::default(),
+            queued_since: None,
             last_reduction: Duration::ZERO,
             last_growth: Duration::ZERO,
         }
@@ -59,13 +65,24 @@ impl RateControl {
         let delay = self.baseline.queueing_delay(packets, now);
         let loss = self.loss();
 
-        if delay > HIGH_DELAY_MS || loss > HIGH_LOSS {
-            self.reduce(delay, loss, now);
+        let is_overflowing = delay > OVERFLOW_DELAY_MS && loss > LOW_LOSS;
+        let is_congested =
+            delay > HIGH_DELAY_MS || is_overflowing || self.has_standing_queue(delay, now);
+        if is_congested || loss > HIGH_LOSS {
+            self.reduce(delay, loss, is_congested, now);
         } else if delay < LOW_DELAY_MS && loss < LOW_LOSS {
             self.grow(now);
         }
         self.kbps = self.kbps.clamp(self.limits.0, self.limits.1);
         self.kbps as u32
+    }
+
+    fn has_standing_queue(&mut self, delay: f64, now: Duration) -> bool {
+        if delay < STANDING_DELAY_MS {
+            self.queued_since = None;
+            return false;
+        }
+        now >= *self.queued_since.get_or_insert(now) + STANDING_TIME
     }
 
     fn remember(&mut self, packets: &[Packet], now: Duration) {
@@ -77,17 +94,17 @@ impl RateControl {
         }
     }
 
-    fn reduce(&mut self, delay: f64, loss: f64, now: Duration) {
+    fn reduce(&mut self, delay: f64, loss: f64, is_congested: bool, now: Duration) {
         if now < self.last_reduction + REDUCTION_INTERVAL {
             return;
         }
         self.last_reduction = now;
-        if delay > HIGH_DELAY_MS {
+        if is_congested {
             self.ceiling = Some(self.delivered_kbps());
         }
         let target = if delay > SEVERE_DELAY_MS {
             self.delivered_kbps() * DRAINING_SHARE
-        } else if delay > HIGH_DELAY_MS {
+        } else if is_congested {
             self.delivered_kbps() * REDUCED_SHARE
         } else {
             self.kbps * (1.0 - loss / 2.0)
@@ -106,6 +123,10 @@ impl RateControl {
     }
 
     fn growth(&mut self) -> f64 {
+        let has_never_been_reduced = self.last_reduction.is_zero();
+        if has_never_been_reduced {
+            return FIRST_GROWTH;
+        }
         let Some(ceiling) = self.ceiling else {
             return GROWTH;
         };
@@ -259,6 +280,41 @@ mod tests {
             assert!(f64::from(kbps) > capacity * 0.45);
             assert!(queue < 200.0, "{queue}");
         }
+    }
+
+    #[test]
+    fn reaches_the_sharpest_level_quickly() {
+        let mut control = RateControl::new(4_000, 1_000, 50_000);
+        let (kbps, queue) = Link::new(200_000.0).send_for(16.0, &mut control);
+        assert_eq!(kbps, 50_000);
+        assert!(queue < 20.0, "{queue}");
+    }
+
+    #[test]
+    fn the_sharpest_level_does_not_flood_a_slower_link() {
+        for capacity in [5_000.0, 12_000.0, 20_000.0, 35_000.0] {
+            let mut control = RateControl::new(4_000, 1_000, 50_000);
+            let mut link = Link::new(capacity);
+            let mut worst: f64 = 0.0;
+            for _ in 0..400 {
+                worst = worst.max(link.send_for(0.1, &mut control).1);
+            }
+            let kbps = control.kbps;
+            println!("{capacity}: {kbps:.0} kbps, pior fila {worst:.0} ms");
+            assert!(kbps > capacity * 0.45);
+            assert!(worst < 300.0, "{worst}");
+        }
+    }
+
+    #[test]
+    fn a_short_queue_is_noticed_before_packets_are_lost() {
+        let mut control = RateControl::new(10_000, 1_000, 50_000);
+        let mut link = Link::new(8_000.0);
+        let mut worst: f64 = 0.0;
+        for _ in 0..20 {
+            worst = worst.max(link.send_for(0.1, &mut control).1);
+        }
+        assert!(control.kbps < 8_000.0 && worst < 70.0, "{worst}");
     }
 
     #[test]

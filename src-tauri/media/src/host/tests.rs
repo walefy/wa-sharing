@@ -21,13 +21,23 @@ use tokio::{
 
 const BALL: &str = "videotestsrc is-live=true do-timestamp=true pattern=ball \
                     ! video/x-raw,format=NV12,width=2560,height=1440,framerate=60/1";
+const PARTICLES: &str = "videotestsrc is-live=true do-timestamp=true pattern=snow \
+                         ! video/x-raw,format=NV12,width=64,height=36,framerate=60/1";
 const PUSHED_FRAMES: &str = "appsrc name=app is-live=true format=time do-timestamp=true";
 const FRAME_TIME: Duration = Duration::from_millis(16);
 
 fn start_host(source: &str) -> (Host, UnboundedReceiver<MediaEvent>) {
+    start_host_at(source, Quality::STANDARD.kbps)
+}
+
+fn start_host_at(source: &str, kbps: u32) -> (Host, UnboundedReceiver<MediaEvent>) {
     gst::init().unwrap();
     let (events_tx, events) = unbounded_channel();
-    let host = Host::start(source, Quality::MAX, events_tx).unwrap();
+    let quality = Quality {
+        kbps,
+        ..Quality::STANDARD
+    };
+    let host = Host::start(source, quality, events_tx).unwrap();
     (host, events)
 }
 
@@ -113,6 +123,38 @@ async fn streams_1080p60_to_two_viewers() {
     let stopped_at = host.frames.load(Ordering::Relaxed);
     sleep(Duration::from_millis(500)).await;
     assert_eq!(host.frames.load(Ordering::Relaxed), stopped_at);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sharp_particles_keep_the_frame_rate() {
+    let (host, mut events) = start_host_at(PARTICLES, 50_000);
+    let (_player, frames) = connect_counter(&host, 1).await;
+    sleep(Duration::from_secs(15)).await;
+
+    host.fps_and_mbps();
+    let before = frames.load(Ordering::Relaxed);
+    sleep(Duration::from_secs(4)).await;
+    let (fps, mbps) = host.fps_and_mbps();
+    let received = (frames.load(Ordering::Relaxed) - before) / 4;
+    println!("{fps:.0} fps, {mbps:.1} Mbps, chegam {received}");
+    assert!(fps > 57.0 && received >= 55 && mbps > 40.0);
+    assert_still_streaming(&mut events);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sound_always_starts() {
+    for _ in 0..20 {
+        let (host, _events) = start_host(BALL);
+        let packets = Arc::new(AtomicU64::new(0));
+        let counter = packets.clone();
+        let sound = host.sound.tee.static_pad("sink").unwrap();
+        sound.add_probe(gst::PadProbeType::BUFFER, move |_, _| {
+            counter.fetch_add(1, Ordering::Relaxed);
+            gst::PadProbeReturn::Ok
+        });
+        sleep(Duration::from_millis(500)).await;
+        assert!(packets.load(Ordering::Relaxed) > 5);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -477,7 +519,10 @@ async fn a_still_screen_is_not_mistaken_for_a_cut_cable() {
         "videotestsrc is-live=true num-buffers=90 ! video/x-raw,format=NV12,width=640,height=360 \
          ! identity eos-after=9999",
     );
-    let (player, _) = connect_counter(&host, 1).await;
+    let (events, mut player_events) = unbounded_channel();
+    let player = Player::new(silent_sink(), silent_sink(), events).unwrap();
+    negotiate(&host, 1, &player).await;
+    time_until(&mut player_events, PeerState::Connected).await;
     for _ in 0..30 {
         sleep(Duration::from_millis(250)).await;
         let silence = player.network_silence();
